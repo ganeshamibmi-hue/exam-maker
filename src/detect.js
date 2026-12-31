@@ -8,6 +8,11 @@
    ===================================================================== */
 const LABEL_SRC = '대표\\s*문제|대표|필수\\s*예제|기본\\s*예제|예제|유제|기출\\s*문제|문제|Q|No\\.?|#';
 const NUM_RE = new RegExp('^\\s*(?:(' + LABEL_SRC + ')\\s*)?(?:\\[\\s*0*(\\d{1,4})\\s*\\]|0*(\\d{1,4})(?!\\d)(?![,.]\\d))(\\s*[.)．。:]|\\s*번(?!\\s*째))?');
+// 문제가 아니라 단원·유형 머리글에 쓰이는 말
+const SECTION_RE = /유형|개념|단원|단계|테마|주제|핵심|정리|STEP|Step|LEVEL|Level|THEME|Theme|PART|Part|CHAPTER|Chapter|UNIT|Unit/;
+// 번호 바로 뒤에 붙는 문제 표시 (예: 39 대표문제, 42 서술형)
+const TAG_RE = /^\s*(대표|서술형|신유형|중요|빈출|고난도|필수|기출|교과서|발전|심화|응용|창의|융합|문제|[상중하](?![가-힣]))/;
+const PROBLEM_LABEL_RE = /대표|예제|유제|기출|문제/;
 const UNIT_RE = /^(cm|mm|km|kg|mg|g|m|L|mL|l|%|°|개|명|원|시간|시|분|초|학년도|학년|년|월|일|회|차|쪽|권|점|배|살|등|번째|가지|자리|층|장|마리|대|명의|인)/;
 
 function detect(n, opts) {
@@ -216,7 +221,8 @@ function longestIncreasing(arr) {
   const n = arr.length, len = new Array(n).fill(1), prev = new Array(n).fill(-1);
   let best = 0;
   for (let i = 0; i < n; i++) {
-    for (let j = 0; j < i; j++) if (arr[j].num < arr[i].num && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
+    // 한 쪽 안에서 번호는 조금씩 커짐: 9 → 39처럼 크게 건너뛰는 것은 같은 줄기로 보지 않음
+    for (let j = 0; j < i; j++) if (arr[j].num < arr[i].num && arr[i].num - arr[j].num <= 12 && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
     if (len[i] > len[best]) best = i;
   }
   const out = [];
@@ -234,12 +240,15 @@ async function detectRaw(n, opts) {
   /* --- 단(열) 나누기 --- */
   let boxes = [];
   try { boxes = findBoxes(hi); } catch (e) { boxes = []; }
-  const split = noText ? (boxes.ink ? pixelSplit(boxes.ink, W, H) : null) : findSplit(chunks, W, H);
+  // 글자 정보가 쪽 번호 정도뿐이면(본문이 그림·윤곽선) 스캔본처럼 그림으로 판단
+  const sparse = noText || chunks.filter(c => c.yb > H * 0.07 && c.yb < H * 0.93).length < 12;
+  let split = noText ? null : findSplit(chunks, W, H);
+  if (!split && sparse && boxes.ink) split = pixelSplit(boxes.ink, W, H);
   const cols = split ? [{x0: 0, x1: split}, {x0: split, x1: W}] : [{x0: 0, x1: W}];
   const colOf = x => (split && x >= split ? 1 : 0);
   for (const col of cols) {
     const starts = chunks.filter(c => c.x >= col.x0 - 2 && c.x < col.x1 && c.yb > H * 0.06 && c.yb < H * 0.94).map(c => c.x).sort((a, b) => a - b);
-    col.left = starts.length ? starts[Math.floor(starts.length * 0.05)] : (boxes.ink ? pixelLeft(boxes.ink, col.x0, col.x1, H) : col.x0 + 30);
+    col.left = starts.length && !sparse ? starts[Math.floor(starts.length * 0.05)] : (boxes.ink ? pixelLeft(boxes.ink, col.x0, col.x1, H) : col.x0 + 30);
     col.w = col.x1 - col.x0;
     // 글자 정보가 없는 번호(그림·윤곽선)는 본문보다 왼쪽에 있을 수 있음
     col.pleft = col.left;
@@ -249,6 +258,7 @@ async function detectRaw(n, opts) {
   /* --- 칠해진 상자 --- */
   const bars = boxes.filter(b => b.kind === 'color' && b.w >= cols[colOf(b.x)].w * 0.45 && b.fill > 0.6);
   const badges = [];
+  const heads = [];   // [유형] 같은 머리글 위치: 문제 영역을 여기서 끊음
   for (const b of boxes) {
     if (b.y < H * 0.03 || b.y2 > H * 0.955) continue;
     const col = cols[colOf(b.x + 2)];
@@ -258,12 +268,13 @@ async function detectRaw(n, opts) {
     const inside = itemsIn(items, b, 1.5);
     const txt = inside.map(i => i.s).join('').replace(/\s+/g, '');
     // 상자 옆이나 아래에 문제 글이 있어야 함
-    if (!noText) {
+    if (!sparse) {
       const near = chunks.some(c => c.yb > b.y && c.yb < b.y2 + 48 && c.x >= b.x - 6 && c.x < b.x + col.w && !inside.some(i => c.items.includes(i)));
       if (!near) continue;
     }
     // 글자 없는 검은 덩어리는 그림일 수 있음: 흰 숫자 구멍이 있는 상자 모양만 인정
-    if (b.kind === 'dark' && !txt && !noText && !(b.fill > 0.6 && b.fill < 0.93 && b.h >= 9 && b.h <= 30 && b.w <= 70)) continue;
+    if (b.kind === 'dark' && !txt && !sparse && !(b.fill > 0.6 && b.fill < 0.93 && b.h >= 9 && b.h <= 30 && b.w <= 70)) continue;
+    if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); continue; }   // [유형], [개념] 같은 머리글 상자
     const cand = {src: 'badge', x: b.x, y: b.y, w: b.w, x2: b.x2, h: b.h, yb: b.y2, col: colOf(b.x + 2), num: null, label: '', strong: true, numBox: null};
     const m = /(\d{1,4})(?!.*\d)/.exec(txt);
     const fillHex = hex(b.rgb), ink = lum(b.rgb) < 165 ? '#ffffff' : '#111111';
@@ -277,6 +288,12 @@ async function detectRaw(n, opts) {
       // 글자 없는 상자는 먼저 그림 속 숫자를 읽어 봄
       let on = null;
       if (!txt) { try { on = ocrBadge(hi, b); } catch (e) { on = null; } }
+      // 상자 안을 확실히 못 읽었는데 오른쪽에 번호가 있으면 [글자 상자] + 번호 모양 (예: [유형] 09, [대표문제] 17)
+      if ((!on || on.weak) && sparse) {
+        let ro = null;
+        try { ro = ocrRightOf(hi, {x2: b.x2, y: b.y, yb: b.y2}); } catch (e) { ro = null; }
+        if (ro && !ro.weak) { cand.num = ro.num; cand.numBox = ro.numBox; cand.rightNum = true; badges.push(cand); continue; }
+      }
       const right = on ? [] : items.filter(it => it.x >= b.x2 - 1 && it.x <= b.x2 + 30 && it.yb > b.y && it.top < b.y2).sort((a, c) => a.x - c.x);
       const head = right.slice(0, 3).map(i => i.s).join('');
       // 번호 뒤에 바로 글자·단위가 이어지면(예: 2 cm, 3명) 문제 본문이지 번호가 아님
@@ -320,7 +337,11 @@ async function detectRaw(n, opts) {
     const punct = !!m[4];
     const rest = c.text.slice(m[0].length);
     const restT = rest.trim();
-    if (!punct) {
+    // 번호만 따로 크게 쓰인 경우 (예: 큰 주황 39 뒤에 [대표]문제)
+    const first = c.items[0];
+    const bigAlone = first && /^\s*\d{1,4}\s*$/.test(first.s) && first.h >= bodyH * 1.15;
+    const tagged = TAG_RE.test(rest);
+    if (!punct && !bigAlone && !tagged) {
       if (/^[\/\-+×÷=%~,·^*<>]/.test(rest)) continue;      // 수식의 일부
       if (/^[가-힣]/.test(rest)) continue;                       // 3개, 5명처럼 붙은 단위·조사
       if (UNIT_RE.test(restT) && !/^[가-힣]{2,}/.test(restT.replace(UNIT_RE, '') ? restT : '')) {
@@ -333,7 +354,7 @@ async function detectRaw(n, opts) {
     // 제목 막대 안의 번호는 제외
     if (bars.some(b => c.x >= b.x - 2 && c.x <= b.x2 && c.yb >= b.y && c.yb <= b.y2 + 3)) continue;
     const label = m[1] ? m[1].replace(/\s+/g, '') : '';
-    const strong = punct || !!label || c.h >= bodyH * 1.08 || !!m[2];
+    const strong = punct || !!label || c.h >= bodyH * 1.08 || !!m[2] || bigAlone || tagged;
     const tok = m[0].replace(/\s+$/, '');
     const nb = tokenBox(c, tok.length);
     texts.push({src: 'text', x: c.x, y: top, yb: c.yb, h: c.h, col: ci, num, label: label === 'Q' || label === '#' ? '' : label, strong, numBox: nb, chunk: c});
@@ -362,11 +383,26 @@ async function detectRaw(n, opts) {
   }
   // 그림으로 된 번호 (연한 색 번호, 스캔본 등)
   let pix = [];
-  try { pix = findPixelNumbers(hi, cols, H, items, noText); } catch (e) { pix = []; }
+  try { pix = findPixelNumbers(hi, cols, H, items, sparse); } catch (e) { pix = []; }
   for (const c of pix) {
+    // 같은 줄에서 번호 오른쪽에 있는 상자([대표], 아이콘)는 번호로 바꿈
+    const right = merged.filter(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && o.x > c.x - 4);
+    for (const o of right) {
+      merged.splice(merged.indexOf(o), 1);
+      if (!c.label && o.label) c.label = o.label;
+      // 번호를 감싼 칠한 상자였으면 새 번호도 그 상자에 씀
+      if (Math.abs(o.x - c.x) <= 4 && o.numBox && o.numBox.center && o.w * o.h >= 0.8 * c.numBox.w * c.numBox.h) c.numBox = o.numBox;
+    }
     if (merged.some(o => o.col === c.col && Math.abs(o.y - c.y) < 10)) continue;
     if (bars.some(b => c.x >= b.x - 2 && c.x <= b.x2 && c.yb >= b.y && c.y <= b.y2)) continue;
     merged.push(c);
+  }
+  // 글자 번호 오른쪽의 상자도 같은 방법으로 정리
+  for (const t of merged.filter(o => o.src === 'text')) {
+    for (const o of merged.filter(o => o.src === 'badge' && o.col === t.col && Math.abs((o.y + o.yb) / 2 - (t.y + t.yb) / 2) < 10 && o.x > t.x + 2 && o.x < t.x + 90)) {
+      merged.splice(merged.indexOf(o), 1);
+      if (!t.label && o.label && PROBLEM_LABEL_RE.test(o.label)) t.label = o.label;
+    }
   }
   detectRaw.dbg = {cols, pix, merged: merged.slice(), split, texts, bdg0};
 
@@ -397,7 +433,7 @@ async function detectRaw(n, opts) {
   accepted.sort((a, b) => a.col - b.col || a.y - b.y);
   const known = accepted.filter(c => c.num != null);
   const main = new Set(longestIncreasing(known));
-  const rest2 = known.filter(c => !main.has(c) && (c.src === 'badge' || c.label || c.colored));
+  const rest2 = known.filter(c => !main.has(c) && PROBLEM_LABEL_RE.test(c.label || ''));
   const alt = new Set(longestIncreasing(rest2));
   const finals = accepted.filter(c => c.num == null || main.has(c) || alt.has(c));
   for (const c of finals) if (alt.has(c)) c.alt = true;
@@ -413,7 +449,11 @@ async function detectRaw(n, opts) {
       const fitsW = (o, d) => o && o.num != null && c.num - o.num === d;
       if (!(fits(sq[i - 1], 1) || fits(sq[i + 1], -1) || (fitsW(sq[i - 1], 1) && fitsW(sq[i + 1], -1)) || fitsW(sq[i - 1], 1) && !sq[i + 1] || fitsW(sq[i + 1], -1) && !sq[i - 1])) bad.push(c);
     }
-    for (const c of bad) c.num = null;
+    // 그림에서 읽은 것은 버리고, 칠한 상자(모양이 확실함)는 번호만 비워 추정
+    for (const c of bad) {
+      if (c.src === 'pixel') finals.splice(finals.indexOf(c), 1);
+      else c.num = null;
+    }
   }
   // 숫자를 못 읽은 상자는 앞뒤 번호로 추정
   const seq = finals.filter(c => !c.alt);
@@ -436,6 +476,8 @@ async function detectRaw(n, opts) {
   }
 
   /* --- 문제 영역 만들기 --- */
+  // 번호 순서에 안 맞아 빠진 칠한 상자(예: [유형] 09)도 머리글로 봄
+  for (const c of merged) if ((c.rightNum || c.src === 'badge') && !finals.includes(c)) heads.push({x: c.x, y: c.y});
   const result = [];
   for (let ci = 0; ci < cols.length; ci++) {
     const col = cols[ci];
@@ -453,6 +495,7 @@ async function detectRaw(n, opts) {
       let bottom = i + 1 < list.length ? list[i + 1].y - Math.max(2, list[i + 1].h * 0.45) : H * 0.985;
       // 사이에 제목 막대가 있으면 거기서 끊음
       for (const b of bars) if (b.y > c.y + c.h + 2 && b.y < bottom && b.x < bound && b.x2 > left) bottom = b.y - 2;
+      for (const hd of heads) if (hd.y > c.y + c.h + 2 && hd.y - 8 < bottom && hd.x >= left - 10 && hd.x < bound) bottom = hd.y - 8;
       const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap);
       if (!r) continue;
       let nb = c.numBox ? {...c.numBox} : null;
