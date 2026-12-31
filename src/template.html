@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>문제집 시험지 만들기</title>
+<meta name="claude:search" content="문제집 PDF를 열고 쪽수와 문제 번호를 골라 시험지 PDF를 만드는 도구입니다. 색칠된 번호 상자까지 문제를 자동으로 찾아 잘라 한 페이지 1~6문제로 배치합니다. 학생 관리 탭에서 학생별 메모·숙제 기록과 오답 문제를 모아 오답 프린트를 만들 수 있고, 학생 정보는 이 브라우저에만 저장됩니다. 학습지, 오답노트, 시험지 편집기라고도 부릅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#16181c,#eceef1);--mute:light-dark(#5d636c,#a4abb5);--line:light-dark(#d9dce1,#343a42);--panel:light-dark(#f4f5f7,#1b1f24);--acc:light-dark(#e8401c,#ff6a45);--acc-ink:#fff;--sel:light-dark(#1a62d6,#5b9bff);--ok:light-dark(#137a3e,#4cc47e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.15}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+header.top{background:var(--acc);color:var(--acc-ink);padding:22px max(16px,calc((100% - 1240px)/2)) 20px}
+header.top h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+header.top p{margin:6px 0 0;max-width:70ch;opacity:.95}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;max-width:1240px;margin:0 auto;padding:18px 16px 28px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+section,aside{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border-radius:10px;padding:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+input[type=text],input[type=number],input:not([type]),select{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible,.btn:focus-within{outline:3px solid var(--sel);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:700;white-space:nowrap}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:36px;padding:4px 10px;font-size:14px}
+#docName{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nav input{width:84px;text-align:center}
+#stageWrap{position:relative;background:var(--panel);border-radius:10px;padding:10px;min-height:320px}
+#stage{position:relative;margin:0 auto;max-width:820px;box-shadow:0 1px 6px rgba(0,0,0,.18);background:#fff;display:none}
+#stage.on{display:block}
+#view{display:block;width:100%;height:auto}
+#overlay{position:absolute;inset:0;touch-action:none;cursor:crosshair}
+.box{position:absolute;border:2px solid var(--acc);background:rgba(232,64,28,.07);cursor:pointer}
+.box span{position:absolute;left:-2px;top:-22px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;padding:1px 6px;border-radius:4px 4px 0 0;white-space:nowrap}
+.box.added{border-color:var(--ok);background:rgba(19,122,62,.10)}
+.box.added span{background:var(--ok)}
+.sel{position:absolute;border:2px dashed var(--sel);background:rgba(26,98,214,.12);cursor:move}
+.h{position:absolute;width:18px;height:18px;background:var(--sel);border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
+.h[data-h=nw]{left:0;top:0;cursor:nwse-resize}.h[data-h=ne]{left:100%;top:0;cursor:nesw-resize}.h[data-h=sw]{left:0;top:100%;cursor:nesw-resize}.h[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
+#empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;min-height:300px;color:var(--mute);border:2px dashed var(--line);border-radius:10px;padding:20px}
+#stageWrap.drag #empty,#stageWrap.drag{outline:3px dashed var(--acc)}
+#selBar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hint{font-size:14px;color:var(--mute);margin:0}
+#list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:520px;overflow-y:auto}
+#list li{display:grid;grid-template-columns:34px 76px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px}
+#list .n{font-weight:700;text-align:center;font-size:18px}
+#list img{width:76px;height:56px;object-fit:contain;background:#fff;border-radius:4px;border:1px solid var(--line)}
+#list .meta{font-size:14px;overflow-wrap:anywhere}
+#list .meta small{display:block;color:var(--mute)}
+#list .acts{display:flex;gap:4px}
+#list .acts button{width:36px;height:36px;border-radius:6px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:15px}
+.pagebreak{font-size:12px;color:var(--mute);text-align:center;border-top:1px dashed var(--line);padding-top:2px}
+#count{color:var(--mute);font-size:14px}
+.fname{display:flex;align-items:center;gap:6px}
+.fname input{flex:1}
+#previewSec{max-width:1240px;margin:0 auto;padding:0 16px 40px}
+#preview{display:flex;gap:14px;overflow-x:auto;padding:6px 2px 12px;scroll-snap-type:x mandatory}
+#preview canvas{flex:none;width:min(300px,78vw);height:auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.2);scroll-snap-align:start}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(560px,92vw);background:#16181c;color:#fff;padding:12px 16px;border-radius:10px;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+#toast.on{opacity:1}
+#toast.err{background:#b3261e}
+#busy{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:9}
+#busy.on{display:flex}
+#busy div{background:var(--bg);padding:18px 22px;border-radius:10px;font-weight:700}
+.check{flex-direction:row!important;align-items:center;min-height:44px;color:var(--ink)!important;font-size:15px!important}
+.check input{width:20px;height:20px}
+.tabs{display:flex;gap:6px;max-width:1240px;margin:0 auto;padding:12px 16px 0}
+.tabs button{min-height:44px;padding:8px 18px;border:0;border-radius:10px 10px 0 0;background:var(--panel);color:var(--mute);font-weight:700;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff}
+[hidden]{display:none!important}
+.tool{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.tool input{width:90px;min-height:36px;padding:4px 8px}
+#selNum{width:90px;min-height:36px;padding:4px 8px}
+#list li .ck{width:20px;height:20px}
+#list li{grid-template-columns:22px 30px 70px minmax(0,1fr) auto}
+.box.guess{border-style:dashed}
+.box.unk{border-color:#8a5cf6;background:rgba(138,92,246,.08)}
+.box.unk span{background:#8a5cf6}
+.stu{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;max-width:1240px;margin:0 auto;padding:18px 16px 40px}
+@media(max-width:820px){.stu{grid-template-columns:minmax(0,1fr)}}
+.note{border-left:4px solid var(--ok);padding:10px 12px;background:var(--panel);border-radius:6px;font-size:14px}
+.note.warn{border-color:#b3261e}
+#stuList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:560px;overflow-y:auto}
+#stuList button{width:100%;text-align:left;min-height:52px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+#stuList button[aria-current=true]{border-color:var(--acc);box-shadow:inset 4px 0 0 var(--acc)}
+#stuList small{color:var(--mute);font-size:13px}
+textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+#lgList{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+#lgList li{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:15px}
+#lgList .kind{font-size:13px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--panel)}
+#lgList .kind.k숙제{background:#ffe4d6;color:#8a2a0a}
+#lgList li.done .txt{text-decoration:line-through;color:var(--mute)}
+#lgList .date{font-size:13px;color:var(--mute);white-space:nowrap}
+#lgList .txt{overflow-wrap:anywhere}
+#wrGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:10px}
+#wrGrid label{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);cursor:pointer;font-size:13px}
+#wrGrid label.solved{opacity:.55}
+#wrGrid label:has(input:checked){border-color:var(--sel);box-shadow:0 0 0 2px var(--sel)}
+#wrGrid img{width:100%;height:110px;object-fit:contain;background:#fff;border-radius:4px}
+#wrGrid .top{display:flex;justify-content:space-between;gap:6px;align-items:center}
+#wrGrid .cnt{font-weight:700;color:var(--acc)}
+.btn.danger{color:#b3261e;border-color:#e3b1ad}
+.btn.armed{background:#b3261e;color:#fff;border-color:#b3261e}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>문제집으로 시험지 만들기</h1>
+  <p>문제집 PDF를 열고, 쪽과 문제 번호를 넣으면 그 문제를 잘라 시험지 PDF로 만들어 줍니다.</p>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button id="tabMaker" role="tab" aria-selected="true" aria-controls="viewMaker">시험지 만들기</button>
+  <button id="tabStudents" role="tab" aria-selected="false" aria-controls="viewStudents">학생 관리</button>
+</nav>
+
+<div id="viewMaker">
+<main>
+<section>
+  <div class="card row">
+    <label class="btn primary" for="file">문제집 PDF 열기<input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <span id="docName">아직 연 파일이 없습니다.</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>쪽 (PDF 쪽수)<input id="qPage" type="number" min="1" step="1" inputmode="numeric" style="width:110px"></label>
+      <label style="flex:1">문제 번호<input id="qNums" type="text" placeholder="예: 3, 5, 7-9" autocomplete="off"></label>
+      <button id="qAdd" class="btn primary" disabled>시험지에 추가</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="flex:1">담을 곳<select id="target"><option value="">시험지</option></select></label>
+    </div>
+    <p class="hint" style="margin-top:8px">번호는 쉼표로 여러 개, 7-9처럼 범위로도 넣을 수 있습니다. 자동으로 못 찾은 문제는 아래 페이지에서 마우스로 끌어 직접 고르세요.</p>
+  </div>
+
+  <div class="nav">
+    <button id="prev" class="btn sm" disabled aria-label="이전 쪽">◀ 이전</button>
+    <input id="pg" type="number" min="1" step="1" inputmode="numeric" aria-label="보고 있는 쪽" disabled>
+    <span id="pgCount">/ 0</span>
+    <button id="next" class="btn sm" disabled aria-label="다음 쪽">다음 ▶</button>
+    <span class="tool" id="numTool" hidden>이 쪽 첫 문제 번호 <input id="numStart" type="number" min="1" step="1" inputmode="numeric"> <button id="numApply" class="btn sm">번호 매기기</button></span>
+  </div>
+
+  <div id="stageWrap">
+    <div id="empty">
+      <strong style="color:var(--ink);font-size:18px">문제집 PDF를 여기에 끌어다 놓으세요</strong>
+      <span>또는 위의 「문제집 PDF 열기」 버튼을 누르세요. 파일은 이 컴퓨터 안에서만 처리되고 어디에도 올라가지 않습니다.</span>
+    </div>
+    <div id="stage"><canvas id="view"></canvas><div id="overlay"></div></div>
+  </div>
+
+  <div id="selBar" hidden>
+    <span id="selInfo">선택한 영역</span>
+    <label class="tool">번호 <input id="selNum" type="number" min="1" step="1" inputmode="numeric"></label>
+    <button id="selAdd" class="btn primary sm">이 영역을 시험지에 추가</button>
+    <button id="selCancel" class="btn sm">선택 취소</button>
+  </div>
+  <p class="hint">점선 상자는 번호를 앞뒤 순서로 추정한 문제, 보라색 상자는 번호를 못 읽은 문제입니다. 위의 「번호 매기기」로 이 쪽 번호를 한 번에 정할 수 있습니다. 빨간 상자는 자동으로 찾은 문제입니다. 상자를 누르면 선택되고, 모서리 점을 끌어 크기를 고칠 수 있습니다. 빈 곳을 끌면 새 영역을 그립니다. 초록 상자는 이미 담은 문제입니다.</p>
+</section>
+
+<aside>
+  <div class="card">
+    <h2 style="font-size:24px;margin-bottom:10px">시험지 설정</h2>
+    <div class="row">
+      <label style="flex:1 1 220px">시험지 제목<input id="title" type="text" value="단원 평가" maxlength="60"></label>
+      <label>한 페이지 문제 수<select id="perPage"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+      <label>단 나누기<select id="cols"><option value="2" selected>2단</option><option value="1">1단</option></select></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label class="check"><input id="nameLine" type="checkbox" checked> 이름·점수 칸</label>
+      <label class="check"><input id="renum" type="checkbox" checked> 번호 새로 매기기</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 style="font-size:20px">담은 문제</h2>
+      <span id="count">0문제 · 0페이지</span>
+    </div>
+    <ul id="list"></ul>
+    <p id="listEmpty" class="hint">아직 담은 문제가 없습니다.</p>
+    <div class="row" style="margin-top:10px">
+      <button id="clearAll" class="btn sm" disabled>모두 지우기</button>
+    </div>
+    <div class="row" id="toStuBar" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px" hidden>
+      <label style="flex:1">체크한 문제를 학생 오답으로<select id="listTarget"></select></label>
+      <button id="toStu" class="btn sm">오답에 저장</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="fname" style="font-size:14px;color:var(--mute)">저장할 파일 이름</label>
+    <div class="fname" style="margin-top:4px"><input id="fname" type="text" value="시험지" maxlength="100" autocomplete="off"><span>.pdf</span></div>
+    <button id="save" class="btn primary" style="width:100%;margin-top:10px" disabled>PDF로 저장</button>
+    <p id="saveHint" class="hint" style="margin-top:6px">파일 이름에 \ / : * ? " &lt; &gt; | 는 쓸 수 없어 자동으로 빠집니다.</p>
+  </div>
+</aside>
+</main>
+
+<section id="previewSec">
+  <h2 style="font-size:20px;margin-bottom:6px">미리보기</h2>
+  <div id="preview"><p class="hint">문제를 담으면 시험지 모양이 여기에 나타납니다.</p></div>
+</section>
+
+</div>
+
+<div id="viewStudents" hidden>
+<div class="stu">
+  <section>
+    <div class="note" id="stuStatus">학생 정보는 이 기기의 이 브라우저 안에만 저장됩니다.</div>
+    <div class="card">
+      <h2 style="font-size:20px;margin-bottom:8px">학생 추가</h2>
+      <div class="row">
+        <label style="flex:1 1 140px">이름<input id="stuName" type="text" maxlength="40" autocomplete="off"></label>
+        <label style="flex:1 1 120px">학년·반 (선택)<input id="stuInfo" type="text" maxlength="60" autocomplete="off" placeholder="예: 중2 3반"></label>
+        <button id="stuAdd" class="btn primary">추가</button>
+      </div>
+    </div>
+    <div class="card">
+      <label for="stuSearch" style="font-size:14px;color:var(--mute)">학생 찾기</label>
+      <input id="stuSearch" type="text" autocomplete="off" style="width:100%;margin:4px 0 10px">
+      <ul id="stuList"></ul>
+      <p id="stuNone" class="hint">아직 등록한 학생이 없습니다.</p>
+    </div>
+    <div class="card">
+      <h2 style="font-size:18px;margin-bottom:6px">백업</h2>
+      <p class="hint" style="margin-bottom:8px">기기를 바꾸거나 브라우저 기록을 지우기 전에 백업 파일을 저장해 두세요. 백업 파일에는 학생 정보가 들어 있으니 안전한 곳에 보관하세요.</p>
+      <div class="row">
+        <button id="bkOut" class="btn sm">백업 내보내기</button>
+        <label class="btn sm" for="bkIn">백업 불러오기<input id="bkIn" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div id="sdEmpty" class="card"><p class="hint">왼쪽에서 학생을 고르거나 새로 추가하세요.</p></div>
+    <div id="sd" hidden>
+      <div class="card">
+        <div class="row">
+          <label style="flex:1 1 160px">이름<input id="sdName" type="text" maxlength="40" autocomplete="off"></label>
+          <label style="flex:1 1 160px">학년·반<input id="sdInfo" type="text" maxlength="60" autocomplete="off"></label>
+          <button id="sdDel" class="btn sm danger">학생 삭제</button>
+        </div>
+        <label for="sdMemo" style="display:block;margin-top:10px;font-size:14px;color:var(--mute)">학생 메모 <span id="sdMemoState"></span></label>
+        <textarea id="sdMemo" maxlength="20000" placeholder="성향, 약한 단원, 상담 내용 등을 적어 두세요."></textarea>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:20px;margin-bottom:8px">숙제·기록</h2>
+        <div class="row">
+          <label>날짜<input id="lgDate" type="date"></label>
+          <label>종류<select id="lgKind"><option>숙제</option><option>메모</option><option>상담</option><option>시험</option><option>기타</option></select></label>
+          <label style="flex:1 1 200px">내용<input id="lgText" type="text" maxlength="2000" autocomplete="off" placeholder="예: 쎈 p.30~35 풀어 오기"></label>
+          <button id="lgAdd" class="btn primary">기록 추가</button>
+        </div>
+        <div class="row" style="margin-top:10px;align-items:center">
+          <label class="tool" style="flex-direction:row">보기<select id="lgFilter"><option value="all">전체</option><option value="hw">숙제만</option><option value="todo">안 한 숙제</option></select></label>
+          <span id="lgCount" class="hint"></span>
+        </div>
+        <ul id="lgList"></ul>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="font-size:20px">오답 문제 <span id="wrCount" style="font-size:15px;color:var(--mute)"></span></h2>
+          <label class="check" style="min-height:0"><input id="wrShowSolved" type="checkbox"> 해결한 문제도 보기</label>
+        </div>
+        <p class="hint" style="margin:6px 0">「시험지 만들기」에서 「담을 곳」을 이 학생으로 바꾸고 문제를 담으면 여기에 모입니다. 같은 문제를 또 틀리면 틀린 횟수가 늘어납니다.</p>
+        <div class="row">
+          <button id="wrAll" class="btn sm">전체 선택</button>
+          <button id="wrPrint" class="btn primary sm">오답 프린트 만들기</button>
+          <button id="wrSolve" class="btn sm">해결로 표시</button>
+          <button id="wrDel" class="btn sm danger">삭제</button>
+        </div>
+        <div id="wrGrid"></div>
+        <p id="wrNone" class="hint" style="margin-top:8px">아직 저장한 오답이 없습니다.</p>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<div id="busy"><div id="busyMsg">처리 중…</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>/*PDFJS*/</script>
+<script>/*PDFLIB*/</script>
+<script id="pdfw" type="text/plain">/*WORKER*/</script>
+<script>/*APP*/</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
