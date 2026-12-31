@@ -13,7 +13,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null
+  seq: 0, busy: false, renderTask: null, cutGap: true
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -39,6 +39,15 @@ function toast(msg, err) {
   t.className = 'on' + (err ? ' err' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.className = ''; }, err ? 6000 : 3500);
+}
+// 몇 초 동안 떠 있다가 사라지는 안내 상자
+let noticeTimer = 0;
+function notice(title, line, sub, ms = 9000) {
+  $('noticeT').textContent = title; $('noticeP').textContent = line; $('noticeS').textContent = sub || '';
+  const bar = $('noticeBar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'shrink ' + ms + 'ms linear forwards';
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, ms);
 }
 function busy(on, msg) {
   S.busy = on;
@@ -507,7 +516,7 @@ function drawSheet(ctx, k, list, startNo, pageNo, totalPages, st) {
   ctx.fillText('- ' + pageNo + ' -', W / 2, H - 16);
   ctx.fillStyle = '#111';
 
-  const cols = st.cols, rows = Math.ceil(st.perPage / cols), gapX = 22, gapY = 14;
+  const cols = st.cols, rows = Math.ceil(st.perPage / cols), gapX = 22, gapY = 30;
   const cw = (W - 2 * M - (cols - 1) * gapX) / cols;
   const ch = (bottom - y - (rows - 1) * gapY) / rows;
   if (cols === 2) {
@@ -522,7 +531,7 @@ function drawSheet(ctx, k, list, startNo, pageNo, totalPages, st) {
     const no = startNo + i;
     const useCover = st.renum && it.numBox;
     const labelH = st.renum && !it.numBox ? 18 : 0;
-    const s = Math.min(1, cw / it.w, (ch - labelH) / it.h);
+    const s = Math.min(1, cw / it.w, Math.max(10, ch - labelH - 12) / it.h); // 아래쪽에 빈칸을 남겨 문제를 확실히 구분
     const iw = it.w * s, ih = it.h * s;
     const bmp = S.bitmaps.get(it.id);
     if (labelH) {
@@ -639,7 +648,7 @@ async function finishSave(ctx, file, name) {
   if (ctx.dl) {
     try {
       await ctx.dl.save({filename: name, data: file});
-      toast('「' + name + '」로 저장했습니다.');
+      notice('저장했습니다', '「' + name + '」 → 다운로드 폴더', whereTip());
       return true;
     } catch (e) {
       const code = e && e.code;
@@ -654,7 +663,7 @@ async function finishSave(ctx, file, name) {
     try {
       const w = await ctx.handle.createWritable();
       await w.write(file); await w.close();
-      toast('「' + (ctx.handle.name || name) + '」로 저장했습니다.');
+      notice('저장했습니다', '「' + (ctx.handle.name || name) + '」 → 저장 창에서 고른 폴더', '못 찾겠으면 ' + whereTip());
       return true;
     } catch (e) {
       toast('선택한 위치에 저장하지 못해 다운로드 폴더로 저장합니다.', true);
@@ -665,8 +674,14 @@ async function finishSave(ctx, file, name) {
   a.href = url; a.download = name; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  if (!ctx.handle) toast('「' + name + '」로 저장했습니다. 다운로드 폴더를 확인하세요.');
+  notice('저장했습니다', '「' + name + '」 → 다운로드 폴더', whereTip());
   return true;
+}
+function whereTip() {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (mobile) return '휴대폰: 「파일」(내 파일) 앱의 다운로드 폴더를 열어 보세요.';
+  return '브라우저에서 ' + (mac ? '⌘ + Shift + J' : 'Ctrl + J') + '를 누르면 저장한 파일 목록이 나오고, 「폴더에서 보기」로 바로 열 수 있어요.';
 }
 
 async function savePdf() {
@@ -731,6 +746,12 @@ $('qNums').addEventListener('keydown', e => { if (e.key === 'Enter') quickAdd();
 $('selAdd').addEventListener('click', addSelection);
 $('selNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSelection(); } });
 $('numApply').addEventListener('click', applyNumbering);
+$('noticeX').addEventListener('click', () => { clearTimeout(noticeTimer); $('notice').hidden = true; });
+$('cutGap').addEventListener('change', () => {
+  S.cutGap = $('cutGap').checked;
+  S.detected.clear(); S.sel = null;
+  if (S.pdf) showPage(S.page);
+});
 $('numStart').addEventListener('keydown', e => { if (e.key === 'Enter') applyNumbering(); });
 $('target').addEventListener('change', updateTargetUi);
 $('toStu').addEventListener('click', async () => {
@@ -765,4 +786,4 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};

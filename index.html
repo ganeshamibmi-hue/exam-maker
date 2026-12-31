@@ -108,7 +108,14 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 #wrGrid .cnt{font-weight:700;color:var(--acc)}
 .btn.danger{color:#b3261e;border-color:#e3b1ad}
 .btn.armed{background:#b3261e;color:#fff;border-color:#b3261e}
-@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+#notice{position:fixed;right:20px;bottom:20px;width:min(400px,calc(100vw - 32px));background:var(--bg);color:var(--ink);border:2px solid var(--ok);border-radius:12px;padding:14px 16px 12px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:11}
+#notice strong{display:block;font-size:17px;color:var(--ok);margin-bottom:4px}
+#notice p{margin:2px 0;font-size:15px;overflow-wrap:anywhere}
+#notice small{display:block;color:var(--mute);font-size:13px;margin-top:6px}
+#notice button{position:absolute;top:6px;right:6px;width:36px;height:36px;border:0;background:none;color:var(--mute);font-size:18px;cursor:pointer}
+#notice .bar{height:3px;background:var(--ok);margin-top:10px;border-radius:2px;transform-origin:left;animation:shrink linear forwards}
+@keyframes shrink{to{transform:scaleX(0)}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}#notice .bar{animation:none}}
 </style>
 </head>
 <body>
@@ -147,6 +154,7 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
     <input id="pg" type="number" min="1" step="1" inputmode="numeric" aria-label="보고 있는 쪽" disabled>
     <span id="pgCount">/ 0</span>
     <button id="next" class="btn sm" disabled aria-label="다음 쪽">다음 ▶</button>
+    <label class="tool" style="flex-direction:row" title="문제 아래에 큰 빈칸이 있으면 거기서 문제를 끝냅니다"><input id="cutGap" type="checkbox" checked style="width:20px;height:20px;min-height:0"> 큰 빈칸 아래는 자르기 (저작권 문구 등 제외)</label>
     <span class="tool" id="numTool" hidden>이 쪽 첫 문제 번호 <input id="numStart" type="number" min="1" step="1" inputmode="numeric"> <button id="numApply" class="btn sm">번호 매기기</button></span>
   </div>
 
@@ -291,6 +299,7 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 
 <div id="busy"><div id="busyMsg">처리 중…</div></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="notice" role="status" aria-live="polite" hidden><button id="noticeX" type="button" aria-label="닫기">✕</button><strong id="noticeT"></strong><p id="noticeP"></p><small id="noticeS"></small><div class="bar" id="noticeBar"></div></div>
 
 <script>/**
  * @licstart The following is the entire license notice for the
@@ -349,7 +358,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null
+  seq: 0, busy: false, renderTask: null, cutGap: true
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -375,6 +384,15 @@ function toast(msg, err) {
   t.className = 'on' + (err ? ' err' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.className = ''; }, err ? 6000 : 3500);
+}
+// 몇 초 동안 떠 있다가 사라지는 안내 상자
+let noticeTimer = 0;
+function notice(title, line, sub, ms = 9000) {
+  $('noticeT').textContent = title; $('noticeP').textContent = line; $('noticeS').textContent = sub || '';
+  const bar = $('noticeBar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'shrink ' + ms + 'ms linear forwards';
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, ms);
 }
 function busy(on, msg) {
   S.busy = on;
@@ -843,7 +861,7 @@ function drawSheet(ctx, k, list, startNo, pageNo, totalPages, st) {
   ctx.fillText('- ' + pageNo + ' -', W / 2, H - 16);
   ctx.fillStyle = '#111';
 
-  const cols = st.cols, rows = Math.ceil(st.perPage / cols), gapX = 22, gapY = 14;
+  const cols = st.cols, rows = Math.ceil(st.perPage / cols), gapX = 22, gapY = 30;
   const cw = (W - 2 * M - (cols - 1) * gapX) / cols;
   const ch = (bottom - y - (rows - 1) * gapY) / rows;
   if (cols === 2) {
@@ -858,7 +876,7 @@ function drawSheet(ctx, k, list, startNo, pageNo, totalPages, st) {
     const no = startNo + i;
     const useCover = st.renum && it.numBox;
     const labelH = st.renum && !it.numBox ? 18 : 0;
-    const s = Math.min(1, cw / it.w, (ch - labelH) / it.h);
+    const s = Math.min(1, cw / it.w, Math.max(10, ch - labelH - 12) / it.h); // 아래쪽에 빈칸을 남겨 문제를 확실히 구분
     const iw = it.w * s, ih = it.h * s;
     const bmp = S.bitmaps.get(it.id);
     if (labelH) {
@@ -975,7 +993,7 @@ async function finishSave(ctx, file, name) {
   if (ctx.dl) {
     try {
       await ctx.dl.save({filename: name, data: file});
-      toast('「' + name + '」로 저장했습니다.');
+      notice('저장했습니다', '「' + name + '」 → 다운로드 폴더', whereTip());
       return true;
     } catch (e) {
       const code = e && e.code;
@@ -990,7 +1008,7 @@ async function finishSave(ctx, file, name) {
     try {
       const w = await ctx.handle.createWritable();
       await w.write(file); await w.close();
-      toast('「' + (ctx.handle.name || name) + '」로 저장했습니다.');
+      notice('저장했습니다', '「' + (ctx.handle.name || name) + '」 → 저장 창에서 고른 폴더', '못 찾겠으면 ' + whereTip());
       return true;
     } catch (e) {
       toast('선택한 위치에 저장하지 못해 다운로드 폴더로 저장합니다.', true);
@@ -1001,8 +1019,14 @@ async function finishSave(ctx, file, name) {
   a.href = url; a.download = name; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  if (!ctx.handle) toast('「' + name + '」로 저장했습니다. 다운로드 폴더를 확인하세요.');
+  notice('저장했습니다', '「' + name + '」 → 다운로드 폴더', whereTip());
   return true;
+}
+function whereTip() {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (mobile) return '휴대폰: 「파일」(내 파일) 앱의 다운로드 폴더를 열어 보세요.';
+  return '브라우저에서 ' + (mac ? '⌘ + Shift + J' : 'Ctrl + J') + '를 누르면 저장한 파일 목록이 나오고, 「폴더에서 보기」로 바로 열 수 있어요.';
 }
 
 async function savePdf() {
@@ -1067,6 +1091,12 @@ $('qNums').addEventListener('keydown', e => { if (e.key === 'Enter') quickAdd();
 $('selAdd').addEventListener('click', addSelection);
 $('selNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSelection(); } });
 $('numApply').addEventListener('click', applyNumbering);
+$('noticeX').addEventListener('click', () => { clearTimeout(noticeTimer); $('notice').hidden = true; });
+$('cutGap').addEventListener('change', () => {
+  S.cutGap = $('cutGap').checked;
+  S.detected.clear(); S.sel = null;
+  if (S.pdf) showPage(S.page);
+});
 $('numStart').addEventListener('keydown', e => { if (e.key === 'Enter') applyNumbering(); });
 $('target').addEventListener('change', updateTargetUi);
 $('toStu').addEventListener('click', async () => {
@@ -1101,7 +1131,7 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
 
 /* =====================================================================
    문제 자동 인식
@@ -1172,14 +1202,18 @@ function makeChunks(items) {
 function findSplit(chunks, W, H) {
   const body = chunks.filter(c => c.yb > H * 0.06 && c.yb < H * 0.94);
   if (body.length < 6) return null;
+  // 쪽 전체를 가로지르는 줄(저작권 문구·제목 등)은 몇 개 있어도 단 판단에서 뺌
+  const wide = body.filter(c => c.x2 - c.x > W * 0.5);
+  if (wide.length > body.length * 0.25) return null;
+  const narrow = body.filter(c => c.x2 - c.x <= W * 0.5);
   const lo = Math.floor(W * 0.3), hi = Math.ceil(W * 0.7), cnt = [];
   for (let x = lo; x <= hi; x++) {
     let n = 0;
-    for (const c of body) if (c.x < x - 1 && c.x2 > x + 1) n++;
+    for (const c of narrow) if (c.x < x - 1 && c.x2 > x + 1) n++;
     cnt.push(n);
   }
   const min = Math.min(...cnt);
-  if (min > Math.max(1, body.length * 0.03)) return null;
+  if (min > Math.max(3, body.length * 0.08)) return null;
   let bs = -1, bl = 0;
   for (let i = 0; i < cnt.length;) {
     if (cnt[i] === min) { let j = i; while (j < cnt.length && cnt[j] === min) j++; if (j - i > bl) { bl = j - i; bs = i; } i = j; } else i++;
@@ -1514,7 +1548,7 @@ async function detectRaw(n, opts) {
       let bottom = i + 1 < list.length ? list[i + 1].y - Math.max(2, list[i + 1].h * 0.45) : H * 0.985;
       // 사이에 제목 막대가 있으면 거기서 끊음
       for (const b of bars) if (b.y > c.y + c.h + 2 && b.y < bottom && b.x < bound && b.x2 > left) bottom = b.y - 2;
-      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight);
+      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap);
       if (!r) continue;
       let nb = c.numBox ? {...c.numBox} : null;
       if (nb && !nb.ink) { nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff'; }
@@ -1527,7 +1561,7 @@ async function detectRaw(n, opts) {
 }
 
 // 영역 안의 흰 여백을 잘라 내용에 딱 맞게 (좌표는 pt)
-function trimRegion(hi, x0, y0, x1, y1, isLast, textRight) {
+function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
   const k = hi.scale, cv = hi.canvas;
   const X0 = clamp(Math.floor(x0 * k), 0, cv.width - 1), X1 = clamp(Math.ceil(x1 * k), X0 + 1, cv.width);
   const Y0 = clamp(Math.floor(y0 * k), 0, cv.height - 1), Y1 = clamp(Math.ceil(y1 * k), Y0 + 1, cv.height);
@@ -1561,6 +1595,15 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight) {
   {
     let y = top; while (y < bot && rowInk[y] > 0) y++;
     if (y - top <= thin && rowInk[top] > w * 0.6 && y < bot) { top = y; while (top < bot && rowInk[top] === 0) top++; }
+  }
+  if (cutGap) {
+    // 문제 아래로 큰 빈칸이 나오면 문제는 거기서 끝 (그 아래 저작권 문구·꼬리말 등은 버림)
+    const gapPx = Math.max(28, hi.h * 0.034) * k;
+    let blank = 0;
+    for (let y = top; y <= bot; y++) {
+      if (rowInk[y] > 0) blank = 0;
+      else if (++blank >= gapPx) { bot = y - blank; while (bot > top && rowInk[bot] === 0) bot--; break; }
+    }
   }
   if (isLast) {
     // 쪽 아래 꼬리말(쪽 번호 등)을 떼어냄

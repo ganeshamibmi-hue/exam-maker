@@ -67,14 +67,18 @@ function makeChunks(items) {
 function findSplit(chunks, W, H) {
   const body = chunks.filter(c => c.yb > H * 0.06 && c.yb < H * 0.94);
   if (body.length < 6) return null;
+  // 쪽 전체를 가로지르는 줄(저작권 문구·제목 등)은 몇 개 있어도 단 판단에서 뺌
+  const wide = body.filter(c => c.x2 - c.x > W * 0.5);
+  if (wide.length > body.length * 0.25) return null;
+  const narrow = body.filter(c => c.x2 - c.x <= W * 0.5);
   const lo = Math.floor(W * 0.3), hi = Math.ceil(W * 0.7), cnt = [];
   for (let x = lo; x <= hi; x++) {
     let n = 0;
-    for (const c of body) if (c.x < x - 1 && c.x2 > x + 1) n++;
+    for (const c of narrow) if (c.x < x - 1 && c.x2 > x + 1) n++;
     cnt.push(n);
   }
   const min = Math.min(...cnt);
-  if (min > Math.max(1, body.length * 0.03)) return null;
+  if (min > Math.max(3, body.length * 0.08)) return null;
   let bs = -1, bl = 0;
   for (let i = 0; i < cnt.length;) {
     if (cnt[i] === min) { let j = i; while (j < cnt.length && cnt[j] === min) j++; if (j - i > bl) { bl = j - i; bs = i; } i = j; } else i++;
@@ -409,7 +413,7 @@ async function detectRaw(n, opts) {
       let bottom = i + 1 < list.length ? list[i + 1].y - Math.max(2, list[i + 1].h * 0.45) : H * 0.985;
       // 사이에 제목 막대가 있으면 거기서 끊음
       for (const b of bars) if (b.y > c.y + c.h + 2 && b.y < bottom && b.x < bound && b.x2 > left) bottom = b.y - 2;
-      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight);
+      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap);
       if (!r) continue;
       let nb = c.numBox ? {...c.numBox} : null;
       if (nb && !nb.ink) { nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff'; }
@@ -422,7 +426,7 @@ async function detectRaw(n, opts) {
 }
 
 // 영역 안의 흰 여백을 잘라 내용에 딱 맞게 (좌표는 pt)
-function trimRegion(hi, x0, y0, x1, y1, isLast, textRight) {
+function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
   const k = hi.scale, cv = hi.canvas;
   const X0 = clamp(Math.floor(x0 * k), 0, cv.width - 1), X1 = clamp(Math.ceil(x1 * k), X0 + 1, cv.width);
   const Y0 = clamp(Math.floor(y0 * k), 0, cv.height - 1), Y1 = clamp(Math.ceil(y1 * k), Y0 + 1, cv.height);
@@ -456,6 +460,15 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight) {
   {
     let y = top; while (y < bot && rowInk[y] > 0) y++;
     if (y - top <= thin && rowInk[top] > w * 0.6 && y < bot) { top = y; while (top < bot && rowInk[top] === 0) top++; }
+  }
+  if (cutGap) {
+    // 문제 아래로 큰 빈칸이 나오면 문제는 거기서 끝 (그 아래 저작권 문구·꼬리말 등은 버림)
+    const gapPx = Math.max(28, hi.h * 0.034) * k;
+    let blank = 0;
+    for (let y = top; y <= bot; y++) {
+      if (rowInk[y] > 0) blank = 0;
+      else if (++blank >= gapPx) { bot = y - blank; while (bot > top && rowInk[bot] === 0) bot--; break; }
+    }
   }
   if (isLast) {
     // 쪽 아래 꼬리말(쪽 번호 등)을 떼어냄
