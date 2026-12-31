@@ -111,7 +111,7 @@ function findBoxes(hi) {
       R[i] = r; G[i] = g; B[i] = b;
       if (mx - mn >= 60 && mx >= 100) colr[i] = 1;
       else if (r + g + b < 210) dark[i] = 1;
-      if (r + g + b < 600) inkG[i] = 1;
+      if (isInkPx(r, g, b)) inkG[i] = 1;
     }
   }
   const out = [];
@@ -241,6 +241,9 @@ async function detectRaw(n, opts) {
     const starts = chunks.filter(c => c.x >= col.x0 - 2 && c.x < col.x1 && c.yb > H * 0.06 && c.yb < H * 0.94).map(c => c.x).sort((a, b) => a - b);
     col.left = starts.length ? starts[Math.floor(starts.length * 0.05)] : (boxes.ink ? pixelLeft(boxes.ink, col.x0, col.x1, H) : col.x0 + 30);
     col.w = col.x1 - col.x0;
+    // 글자 정보가 없는 번호(그림·윤곽선)는 본문보다 왼쪽에 있을 수 있음
+    col.pleft = col.left;
+    if (boxes.ink && !noText) { const pl = pixelLeft(boxes.ink, col.x0, col.x1, H); if (pl < col.left - 3) col.pleft = pl; }
   }
 
   /* --- 칠해진 상자 --- */
@@ -271,10 +274,17 @@ async function detectRaw(n, opts) {
     } else {
       cand.label = txt.replace(/[^가-힣A-Za-z]/g, '').slice(0, 8);
       // 상자 바로 오른쪽의 번호 (예: [대표문제] 17)
-      const right = items.filter(it => it.x >= b.x2 - 1 && it.x <= b.x2 + 30 && it.yb > b.y && it.top < b.y2).sort((a, c) => a.x - c.x);
+      // 글자 없는 상자는 먼저 그림 속 숫자를 읽어 봄
+      let on = null;
+      if (!txt) { try { on = ocrBadge(hi, b); } catch (e) { on = null; } }
+      const right = on ? [] : items.filter(it => it.x >= b.x2 - 1 && it.x <= b.x2 + 30 && it.yb > b.y && it.top < b.y2).sort((a, c) => a.x - c.x);
       const head = right.slice(0, 3).map(i => i.s).join('');
-      const m2 = /^\s*0*(\d{1,4})(?!\d)/.exec(head);
-      if (m2 && +m2[1] > 0) {
+      // 번호 뒤에 바로 글자·단위가 이어지면(예: 2 cm, 3명) 문제 본문이지 번호가 아님
+      const m2 = /^\s*0*(\d{1,4})(?!\d)(?!\s*[A-Za-z가-힣%°])/.exec(head);
+      if (on) {
+        cand.num = on.num; cand.weak = on.weak; cand.ocr = true;
+        cand.numBox = {x: b.x, y: b.y, w: b.w, h: b.h, fill: fillHex, ink, center: true};
+      } else if (m2 && +m2[1] > 0) {
         cand.num = +m2[1];
         const f = right[0];
         const tl = m2[0].trim().length;
@@ -283,7 +293,7 @@ async function detectRaw(n, opts) {
         nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff';
         cand.numBox = nb;
       } else {
-        // 숫자가 그림으로 되어 있음 → 상자 전체를 덮고 새 번호를 씀
+        // 숫자를 못 읽음 → 앞뒤 번호로 추정, 새 번호는 상자 전체를 덮어 씀
         cand.numBox = {x: b.x, y: b.y, w: b.w, h: b.h, fill: fillHex, ink, center: true};
       }
     }
@@ -329,6 +339,7 @@ async function detectRaw(n, opts) {
     texts.push({src: 'text', x: c.x, y: top, yb: c.yb, h: c.h, col: ci, num, label: label === 'Q' || label === '#' ? '' : label, strong, numBox: nb, chunk: c});
   }
   // 뱃지와 겹치는 글자 후보는 뱃지로 합침
+  const bdg0 = bdg.map(b => ({x: b.x, y: b.y, num: b.num, ocr: b.ocr}));
   const merged = [...bdg];
   for (const t of texts) {
     const b = bdg.find(o => t.yb >= o.y - 3 && t.y <= o.yb + 4 && t.x >= o.x - 4 && t.x <= o.x2 + 30);
@@ -343,6 +354,22 @@ async function detectRaw(n, opts) {
     merged.push(t);
   }
 
+  // 번호를 못 찾은 상자: 오른쪽에 그림으로 된 번호가 있는지
+  for (const b of bdg) {
+    if (b.num != null) continue;
+    const o = ocrRightOf(hi, b);
+    if (o) { b.num = o.num; b.weak = o.weak; b.numBox = o.numBox; }
+  }
+  // 그림으로 된 번호 (연한 색 번호, 스캔본 등)
+  let pix = [];
+  try { pix = findPixelNumbers(hi, cols, H, items, noText); } catch (e) { pix = []; }
+  for (const c of pix) {
+    if (merged.some(o => o.col === c.col && Math.abs(o.y - c.y) < 10)) continue;
+    if (bars.some(b => c.x >= b.x - 2 && c.x <= b.x2 && c.yb >= b.y && c.y <= b.y2)) continue;
+    merged.push(c);
+  }
+  detectRaw.dbg = {cols, pix, merged: merged.slice(), split, texts, bdg0};
+
   /* --- 단 왼쪽 가장자리에 있는 것만 --- */
   const accepted = [];
   for (let ci = 0; ci < cols.length; ci++) {
@@ -356,7 +383,7 @@ async function detectRaw(n, opts) {
       if (cnt > bestCnt) { bestCnt = cnt; edge = x; }
     }
     for (const c of list) {
-      if (c.src === 'badge') { accepted.push(c); continue; }
+      if (c.src === 'badge' || c.src === 'pixel') { accepted.push(c); continue; }
       if (c.x <= col.left + 6 || (edge != null && Math.abs(c.x - edge) <= 6) || (c.strong && c.x <= col.left + col.w * 0.2)) accepted.push(c);
     }
   }
@@ -370,11 +397,24 @@ async function detectRaw(n, opts) {
   accepted.sort((a, b) => a.col - b.col || a.y - b.y);
   const known = accepted.filter(c => c.num != null);
   const main = new Set(longestIncreasing(known));
-  const rest2 = known.filter(c => !main.has(c) && (c.src === 'badge' || c.label));
+  const rest2 = known.filter(c => !main.has(c) && (c.src === 'badge' || c.label || c.colored));
   const alt = new Set(longestIncreasing(rest2));
   const finals = accepted.filter(c => c.num == null || main.has(c) || alt.has(c));
   for (const c of finals) if (alt.has(c)) c.alt = true;
 
+  // 덜 확실하게 읽은 번호는 바로 앞이나 뒤 번호와 1 차이로 이어질 때만 인정
+  {
+    const sq = finals.filter(c => !c.alt);
+    const bad = [];
+    for (let i = 0; i < sq.length; i++) {
+      const c = sq[i];
+      if (!c.weak || c.num == null) continue;
+      const fits = (o, d) => o && o.num != null && !o.weak && c.num - o.num === d;
+      const fitsW = (o, d) => o && o.num != null && c.num - o.num === d;
+      if (!(fits(sq[i - 1], 1) || fits(sq[i + 1], -1) || (fitsW(sq[i - 1], 1) && fitsW(sq[i + 1], -1)) || fitsW(sq[i - 1], 1) && !sq[i + 1] || fitsW(sq[i + 1], -1) && !sq[i - 1])) bad.push(c);
+    }
+    for (const c of bad) c.num = null;
+  }
   // 숫자를 못 읽은 상자는 앞뒤 번호로 추정
   const seq = finals.filter(c => !c.alt);
   for (let i = 0; i < seq.length; i++) {
@@ -433,7 +473,7 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
   const w = X1 - X0, h = Y1 - Y0;
   if (w < 4 || h < 4) return null;
   const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(X0, Y0, w, h).data;
-  const ink = o => d[o] + d[o + 1] + d[o + 2] < 600;
+  const ink = o => isInkPx(d[o], d[o + 1], d[o + 2]);
   const rowInk = new Uint32Array(h), colInk = new Uint32Array(w);
   for (let y = 0; y < h; y++) {
     let o = y * w * 4;
@@ -442,8 +482,13 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
   // 단 사이 세로줄(구분선)은 무시
   const gutterStart = (textRight + 2) * k - X0;
   const ruled = new Uint8Array(w);
+  // 스캔본은 세로줄이 기울거나 흐려서 몇 픽셀 폭으로 퍼져 있음 → 주변 폭까지 합쳐서 판단
+  const win = Math.max(1, Math.round(1.2 * k)), cs = new Uint32Array(w + 1);
+  for (let x = 0; x < w; x++) cs[x + 1] = cs[x] + colInk[x];
+  const near = x => cs[Math.min(w, x + win + 1)] - cs[Math.max(0, x - win)];
   for (let x = 0; x < w; x++) {
-    if ((x > gutterStart || x < 8 * k) && colInk[x] > h * 0.8) {
+    const edge = x > gutterStart || x < 8 * k || x > w - 12 * k;
+    if (edge && colInk[x] > 0 && (colInk[x] > h * 0.8 || near(x) > h * 0.9 && colInk[x] > h * 0.15)) {
       ruled[x] = 1; colInk[x] = 0;
       for (let y = 0; y < h; y++) if (ink((y * w + x) * 4)) rowInk[y]--;
     }
