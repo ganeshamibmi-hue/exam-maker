@@ -150,24 +150,49 @@ function findBoxes(hi) {
 }
 
 // 글자 정보가 없는(스캔) 쪽: 그림에서 단 사이 빈 줄을 찾음
-function pixelSplit(ink, W, H) {
+// 세로 구분선: 양옆이 비어 있는 얇은(6pt 이하) 세로 띠 (스캔으로 흐리거나 기울어도)
+function lineCols(f, x0, x1, ext) {
+  const line = new Uint8Array(f.length);
+  for (let x = x0; x < x1;) {
+    if (f[x] <= 0.015) { x++; continue; }
+    let j = x; while (j < x1 && f[j] > 0.015) j++;
+    const w = j - x;
+    let emptyL = 0, emptyR = 0;
+    for (let k = x - 1; k >= Math.max(0, x - 3); k--) if (f[k] <= 0.015) emptyL++;
+    for (let k = j; k < Math.min(f.length, j + 3); k++) if (f[k] <= 0.015) emptyR++;
+    let mx = 0, ex = 0; for (let k = x; k < j; k++) { mx = Math.max(mx, f[k]); ex = Math.max(ex, ext[k]); }
+    // 쪽 위아래로 길게 이어져야 구분선 (상자 테두리 같은 짧은 세로줄은 아님)
+    if (w <= 10 && emptyL >= 3 && emptyR >= 3 && mx >= 0.02 && ex >= 0.2) for (let k = x; k < j; k++) line[k] = 1;
+    x = j;
+  }
+  return line;
+}
+function inkProfile(ink) {
   const {g, gw, gh} = ink;
   const y0 = Math.floor(gh * 0.07), y1 = Math.floor(gh * 0.93), rows = y1 - y0;
-  const f = new Float32Array(gw);
-  let total = 0;
+  const f = new Float32Array(gw), ext = new Float32Array(gw);
   for (let x = 0; x < gw; x++) {
-    let c = 0;
-    for (let y = y0; y < y1; y++) c += g[y * gw + x];
-    f[x] = c / rows; total += c;
+    let c = 0, a = -1, b = -1;
+    for (let y = y0; y < y1; y++) if (g[y * gw + x]) { c++; if (a < 0) a = y; b = y; }
+    f[x] = c / rows; ext[x] = a < 0 ? 0 : (b - a) / rows;
   }
+  f.ext = ext;
+  return f;
+}
+function pixelSplit(ink, W, H) {
+  const {gw} = ink;
+  const f = inkProfile(ink);
   const lo = Math.floor(gw * 0.3), hi = Math.ceil(gw * 0.7);
-  const gut = x => f[x] <= 0.015 || (f[x] >= 0.5 && (f[x - 3] || 0) <= 0.02 && (f[x + 3] || 0) <= 0.02);
+  const line = lineCols(f, Math.max(0, lo - 10), Math.min(gw, hi + 10), f.ext);
+  const gut = x => f[x] <= 0.015 || line[x];
   let bs = -1, bl = 0;
   for (let x = lo; x <= hi;) {
     if (gut(x)) { let j = x; while (j <= hi && gut(j)) j++; if (j - x > bl) { bl = j - x; bs = x; } x = j; } else x++;
   }
   if (bl < 8) return null;
-  const split = bs + bl / 2;
+  let split = bs + bl / 2;
+  let bestD = Infinity;
+  for (let x = bs; x < bs + bl; x++) if (line[x] && Math.abs(x - gw / 2) < bestD) { bestD = Math.abs(x - gw / 2); split = x + 0.5; }   // 구분선이 있으면 그 자리
   let L = 0, R = 0;
   for (let x = 0; x < gw; x++) { if (x < split) L += f[x]; else R += f[x]; }
   if (L < (L + R) * 0.2 || R < (L + R) * 0.2) return null;
@@ -175,8 +200,10 @@ function pixelSplit(ink, W, H) {
 }
 function pixelLeft(ink, x0, x1, H) {
   const {g, gw, gh} = ink, starts = [];
+  const pf = inkProfile(ink);
+  const vline = lineCols(pf, Math.max(0, Math.floor(x0) - 4), Math.min(gw, Math.floor(x1)), pf.ext);
   for (let y = Math.floor(gh * 0.07); y < Math.floor(gh * 0.93); y++) {
-    for (let x = Math.max(0, Math.floor(x0) + 4); x < Math.min(gw, Math.floor(x1)); x++) if (g[y * gw + x]) { starts.push(x); break; }
+    for (let x = Math.max(0, Math.floor(x0) + 4); x < Math.min(gw, Math.floor(x1)); x++) if (g[y * gw + x] && !vline[x]) { starts.push(x); break; }
   }
   starts.sort((a, b) => a - b);
   return starts.length ? starts[Math.floor(starts.length * 0.05)] : x0 + 30;
@@ -228,6 +255,125 @@ function longestIncreasing(arr) {
   const out = [];
   for (let i = n ? best : -1; i >= 0; i = prev[i]) out.push(arr[i]);
   return out.reverse();
+}
+
+// 후보 하나가 번호 v일 때의 비용 (작을수록 그럴듯함)
+function candCost(c, v) {
+  if (c.fixed != null) return c.fixed === v ? 0 : Infinity;
+  if (c.glyphs && c.glyphs.length) {
+    const r = glyphFit(c.glyphs, v);
+    // 칠한 상자는 모양만으로도 문제 번호 자리라서, 숫자를 잘 못 읽어도 번호를 붙일 수 있음
+    return c.src === 'badge' ? Math.min(r.cost, 0.24) : r.cost;
+  }
+  return c.src === 'badge' ? 0.24 : Infinity;     // 숫자를 못 읽은 칠한 상자: 번호 사이 빈자리를 채울 때만 쓰임
+}
+// 읽은 글자들이 번호 v와 얼마나 맞는지. 뒤쪽 글자는 번호 뒤 표시(㊤, 아이콘)일 수 있어 떼어 볼 수 있음
+function glyphFit(g, v) {
+  const sv = String(v);
+  let best = {cost: Infinity, L: g.length};
+  for (let L = Math.max(1, sv.length); L <= g.length; L++) {
+    const ds = sv.padStart(L, '0');
+    if (ds.length > L) continue;
+    let t = 0;
+    for (let i = 0; i < L; i++) t += g[i].best[+ds[i]];
+    let pen = 0;
+    for (let i = L; i < g.length; i++) {
+      const round = g[i].a > 0.85 && g[i].a < 1.15;   // ㊤ 같은 둥근 표시
+      pen += round || g[i].score > 0.15 ? 0.02 : 0.3;  // 숫자처럼 생긴 것을 버리면 큰 벌점
+    }
+    const cost = t / L + pen;
+    if (cost < best.cost) best = {cost, L};
+  }
+  return best;
+}
+// 후보를 버릴 때의 비용
+function rejectCost(c) {
+  if (c.src === 'text') return c.strong ? 0.5 : 0.22;
+  if (c.src === 'badge') return 0.2;
+  return c.colored ? 0.3 : 0.12;
+}
+// 그 후보가 가장 그럴듯하게 읽히는 번호 몇 개
+function candSeeds(c) {
+  if (c.fixed != null) return [c.fixed];
+  if (!c.glyphs || !c.glyphs.length) return [];
+  let beams = [{s: '', t: 0}];
+  const out = [];
+  for (const g of c.glyphs) {
+    const order = [...Array(10).keys()].sort((a, b) => g.best[a] - g.best[b]).slice(0, 3);
+    const nb = [];
+    for (const bm of beams) for (const d of order) nb.push({s: bm.s + d, t: bm.t + g.best[d]});
+    beams = nb.sort((a, b) => a.t - b.t).slice(0, 6);
+    for (const b of beams.slice(0, 2)) out.push(parseInt(b.s, 10));   // 앞부분만 번호인 경우도
+  }
+  return [...new Set(out.concat(beams.map(b => parseInt(b.s, 10))))].filter(v => v > 0);
+}
+// 읽는 순서대로 번호가 1씩 커진다는 점을 이용해, 쪽 전체에서 가장 그럴듯한 번호 매김을 찾음
+function decodeSequence(list, prevLast) {
+  const n = list.length;
+  if (!n) return [];
+  for (const c of list) c.fixed = (c.src === 'text' || c.rightNum || (c.src === 'badge' && c.num != null && !c.glyphs)) && c.num != null ? c.num : null;
+  // 살펴볼 번호 범위
+  const dom = new Set();
+  list.forEach((c, i) => {
+    for (const v of candSeeds(c)) for (let x = v - i - 3; x <= v + (n - i) + 3; x++) if (x >= 1 && x <= 9999) dom.add(x);
+  });
+  if (!dom.size) {
+    // 번호를 전혀 못 읽음: 상자만 문제로 (번호 없음)
+    return list.filter(c => c.src === 'badge' && !c.rightNum).map(c => { c.num = null; c.guess = false; return c; });
+  }
+  const V = [...dom].sort((a, b) => a - b);
+  const trans = k => (k === 1 ? 0 : k >= 2 && k <= 12 ? 0.18 * (k - 1) : Infinity);
+  const rej = list.map(rejectCost);
+  const rejSum = [0]; for (const r of rej) rejSum.push(rejSum[rejSum.length - 1] + r);
+  const R = (a, b) => rejSum[b] - rejSum[a];      // a..b-1 를 모두 버리는 비용
+  const dp = list.map(() => new Map());
+  for (let i = 0; i < n; i++) {
+    for (const v of V) {
+      const own = candCost(list[i], v);
+      if (!isFinite(own)) continue;
+      // 앞쪽의 마지막 번호 바로 다음이면 첫 번호로 더 그럴듯함
+      let best = R(0, i) + (prevLast != null && v === prevLast + 1 ? -0.15 : 0), from = null;
+      for (let j = 0; j < i; j++) {
+        for (const [u, e] of dp[j]) {
+          const t = trans(v - u);
+          if (!isFinite(t)) continue;
+          const cst = e.cost + t + R(j + 1, i);
+          if (cst < best) { best = cst; from = [j, u]; }
+        }
+      }
+      dp[i].set(v, {cost: best + own, from});
+    }
+  }
+  let bestEnd = R(0, n), end = null;
+  for (let i = 0; i < n; i++) for (const [v, e] of dp[i]) { const c = e.cost + R(i + 1, n); if (c < bestEnd) { bestEnd = c; end = [i, v]; } }
+  const out = [];
+  while (end) {
+    const [i, v] = end, c = list[i];
+    const own = candCost(c, v);
+    c.num = v; c.guess = c.fixed == null && own > 0.13;
+    // 번호 뒤 표시를 떼어 냈으면 새 번호를 쓸 자리도 숫자 부분만
+    if (c.glyphs && c.numBox && c.src === 'pixel') {
+      const L = glyphFit(c.glyphs, v).L;
+      if (L < c.glyphs.length && c.glyphs[L - 1].px1 != null && c.k) c.numBox = {...c.numBox, w: Math.max(4, c.glyphs[L - 1].px1 / c.k + 1.5 - c.numBox.x)};
+    }
+    out.push(c);
+    end = dp[i].get(v).from;
+  }
+  return out.reverse();
+}
+// 번호 순서로 확인된 번호의 숫자 모양을 배움
+function learnFrom(finals) {
+  let added = 0;
+  for (let i = 0; i < finals.length; i++) {
+    const c = finals[i];
+    if (!c.glyphs || c.num == null) continue;
+    const prev = finals[i - 1], next = finals[i + 1];
+    const chained = (prev && prev.num === c.num - 1) || (next && next.num === c.num + 1);
+    if (!chained || candCost(c, c.num) > 0.2) continue;
+    const ds = String(c.num).padStart(c.glyphs.length, '0');
+    c.glyphs.forEach((g, k) => { if (g.best[+ds[k]] < 0.25 && !g.learned) { OCR.learn(g, +ds[k]); g.learned = true; added++; } });
+  }
+  return added > 0;
 }
 
 async function detectRaw(n, opts) {
@@ -290,6 +436,7 @@ async function detectRaw(n, opts) {
       if (!txt) { try { on = ocrBadge(hi, b); } catch (e) { on = null; } }
       // 상자 안을 확실히 못 읽었는데 오른쪽에 번호가 있으면 [글자 상자] + 번호 모양 (예: [유형] 09, [대표문제] 17)
       if ((!on || on.weak) && sparse) {
+        on = on && on.weak ? on : null;
         let ro = null;
         try { ro = ocrRightOf(hi, {x2: b.x2, y: b.y, yb: b.y2}); } catch (e) { ro = null; }
         if (ro && !ro.weak) { cand.num = ro.num; cand.numBox = ro.numBox; cand.rightNum = true; badges.push(cand); continue; }
@@ -299,7 +446,7 @@ async function detectRaw(n, opts) {
       // 번호 뒤에 바로 글자·단위가 이어지면(예: 2 cm, 3명) 문제 본문이지 번호가 아님
       const m2 = /^\s*0*(\d{1,4})(?!\d)(?!\s*[A-Za-z가-힣%°])/.exec(head);
       if (on) {
-        cand.num = on.num; cand.weak = on.weak; cand.ocr = true;
+        cand.num = on.weak ? null : on.num; cand.weak = on.weak; cand.glyphs = on.glyphs; cand.ocr = true;
         cand.numBox = {x: b.x, y: b.y, w: b.w, h: b.h, fill: fillHex, ink, center: true};
       } else if (m2 && +m2[1] > 0) {
         cand.num = +m2[1];
@@ -365,8 +512,8 @@ async function detectRaw(n, opts) {
   for (const t of texts) {
     const b = bdg.find(o => t.yb >= o.y - 3 && t.y <= o.yb + 4 && t.x >= o.x - 4 && t.x <= o.x2 + 30);
     if (b) {
-      if (b.num == null) {
-        b.num = t.num;
+      if (b.num == null || b.glyphs) {
+        b.num = t.num; b.glyphs = null;   // 글자 정보가 있으면 그것이 정답
         if (!b.label) b.label = t.label;
         if (t.x >= b.x2 - 2) { const nb = {...t.numBox}; nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff'; b.numBox = nb; }
       }
@@ -386,6 +533,9 @@ async function detectRaw(n, opts) {
   try { pix = findPixelNumbers(hi, cols, H, items, sparse); } catch (e) { pix = []; }
   for (const c of pix) {
     // 같은 줄에서 번호 오른쪽에 있는 상자([대표], 아이콘)는 번호로 바꿈
+    // 번호를 덮은 칠한 상자와 겹치는데 확실히 못 읽었으면 상자 쪽을 씀
+    // (상자가 번호 전체를 감쌀 만큼 클 때만. 굵은 숫자 한 글자가 상자처럼 잡힌 경우는 그림 번호를 씀)
+    if (c.weak && merged.some(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && Math.abs(o.x - c.x) <= 4 && o.w >= 0.7 * c.numBox.w)) continue;
     const right = merged.filter(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && o.x > c.x - 4);
     for (const o of right) {
       merged.splice(merged.indexOf(o), 1);
@@ -429,50 +579,30 @@ async function detectRaw(n, opts) {
     return r;
   }
 
-  /* --- 번호 순서 확인 --- */
+  /* --- 번호 순서 확인: 쪽 전체를 한꺼번에 풀기 --- */
   accepted.sort((a, b) => a.col - b.col || a.y - b.y);
-  const known = accepted.filter(c => c.num != null);
-  const main = new Set(longestIncreasing(known));
-  const rest2 = known.filter(c => !main.has(c) && PROBLEM_LABEL_RE.test(c.label || ''));
-  const alt = new Set(longestIncreasing(rest2));
-  const finals = accepted.filter(c => c.num == null || main.has(c) || alt.has(c));
-  for (const c of finals) if (alt.has(c)) c.alt = true;
-
-  // 덜 확실하게 읽은 번호는 바로 앞이나 뒤 번호와 1 차이로 이어질 때만 인정
-  {
-    const sq = finals.filter(c => !c.alt);
-    const bad = [];
-    for (let i = 0; i < sq.length; i++) {
-      const c = sq[i];
-      if (!c.weak || c.num == null) continue;
-      const fits = (o, d) => o && o.num != null && !o.weak && c.num - o.num === d;
-      const fitsW = (o, d) => o && o.num != null && c.num - o.num === d;
-      if (!(fits(sq[i - 1], 1) || fits(sq[i + 1], -1) || (fitsW(sq[i - 1], 1) && fitsW(sq[i + 1], -1)) || fitsW(sq[i - 1], 1) && !sq[i + 1] || fitsW(sq[i + 1], -1) && !sq[i - 1])) bad.push(c);
-    }
-    // 그림에서 읽은 것은 버리고, 칠한 상자(모양이 확실함)는 번호만 비워 추정
-    for (const c of bad) {
-      if (c.src === 'pixel') finals.splice(finals.indexOf(c), 1);
-      else c.num = null;
-    }
+  // 앞쪽을 이미 살펴봤으면 그 마지막 번호를 참고 (새로 살펴보지는 않음)
+  let prevLast = null;
+  if (n > 1 && S.detected.has(n - 1)) {
+    try { const pv = await S.detected.get(n - 1); const pk = pv.filter(f => f.num != null && !f.alt && !f.guess); if (pk.length) prevLast = Math.max(...pk.map(f => f.num)); } catch (e) { prevLast = null; }
   }
-  // 숫자를 못 읽은 상자는 앞뒤 번호로 추정
-  const seq = finals.filter(c => !c.alt);
-  for (let i = 0; i < seq.length; i++) {
-    const c = seq[i];
-    if (c.num != null) continue;
-    let p = -1, q = -1;
-    for (let j = i - 1; j >= 0; j--) if (seq[j].num != null && !seq[j].guess) { p = j; break; }
-    for (let j = i + 1; j < seq.length; j++) if (seq[j].num != null && !seq[j].guess) { q = j; break; }
-    let g = null;
-    if (p >= 0) g = seq[p].num + (i - p);
-    else if (q >= 0) g = seq[q].num - (q - i);
-    else if (!opts.noPrev && n > 1) {
-      const prev = await detect(n - 1, {noPrev: true});
-      const pk = prev.filter(f => f.num != null && !f.alt);
-      if (pk.length) g = Math.max(...pk.map(f => f.num)) + 1 + seq.slice(0, i).length;
-    }
-    if (g != null && q >= 0 && g >= seq[q].num) g = null;
-    if (g != null && g >= 1 && !seq.some(o => o.num === g)) { c.num = g; c.guess = true; }
+  let finals = decodeSequence(accepted, prevLast);
+  // 확실한 번호에서 이 책의 숫자 모양을 배우고, 덜 확실했던 것을 다시 읽어 한 번 더 풂
+  if (learnFrom(finals)) {
+    for (const c of accepted) if (c.glyphs) OCR.rescore(c.glyphs);
+    finals = decodeSequence(accepted, prevLast);
+    learnFrom(finals);
+  }
+  // 따로 번호가 매겨진 [대표문제] 같은 것 (본 번호 순서와 별개)
+  {
+    const rest2 = accepted.filter(c => !finals.includes(c) && c.num != null && c.src === 'text' && PROBLEM_LABEL_RE.test(c.label || ''));
+    for (const c of longestIncreasing(rest2)) { c.alt = true; finals.push(c); }
+  }
+  // 번호를 하나도 못 읽은 쪽: 앞쪽 마지막 번호에 이어서 추정
+  if (finals.length && finals.every(c => c.num == null) && !opts.noPrev && n > 1) {
+    const prev = await detect(n - 1, {noPrev: true});
+    const pk = prev.filter(f => f.num != null && !f.alt);
+    if (pk.length) { let g = Math.max(...pk.map(f => f.num)) + 1; for (const c of finals) { c.num = g++; c.guess = true; } }
   }
 
   /* --- 문제 영역 만들기 --- */

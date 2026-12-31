@@ -54,19 +54,34 @@ const OCR = (() => {
     return T;
   }
   // 글자 하나 읽기 → {d, score} (score가 작을수록 확실)
+  // 이 책에서 배운 숫자 모양 (확실히 읽은 번호에서 모음)
+  let learned = [];
+  function learn(g, d) {
+    if (!g || !g.v || d < 0 || d > 9) return;
+    const same = learned.filter(t => t.d === d);
+    if (same.length >= 16) learned.splice(learned.indexOf(same[0]), 1);
+    learned.push({d, a: g.a, v: g.v, own: true});
+  }
+  function reset() { learned = []; }
+  function learnedCount() { return learned.length; }
   function readGlyph(v, aspect) {
-    const tp = templates();
+    const tp = learned.length ? templates().concat(learned) : templates();
     const best = new Array(10).fill(Infinity);
     for (const t of tp) {
       let s = 0;
       for (let i = 0; i < v.length; i++) { const e = v[i] - t.v[i]; s += e * e; }
       s = s / v.length + 0.08 * Math.abs(aspect - t.a);
+      if (t.own) s *= 0.8;   // 이 책의 글꼴과 같으면 더 믿음
       if (s < best[t.d]) best[t.d] = s;
     }
     let d = 0;
     for (let i = 1; i < 10; i++) if (best[i] < best[d]) d = i;
     const sorted = [...best].sort((a, b) => a - b);
-    return {d, score: best[d], margin: sorted[1] - sorted[0]};
+    return {d, score: best[d], margin: sorted[1] - sorted[0], best};
+  }
+  // 저장해 둔 글자 모양을 (배운 모양까지 써서) 다시 읽기
+  function rescore(glyphs) {
+    for (const g of glyphs) { const r = readGlyph(g.v, g.a); g.best = r.best; g.d = r.d; g.score = r.score; }
   }
 
   // 사각형(px) 안의 마스크에서 글자 덩어리를 나눠 숫자로 읽음
@@ -77,7 +92,7 @@ const OCR = (() => {
     if (rw < 4 || rh < 4 || rw * rh > 400000) return null;
     const d = canvas.getContext('2d', {willReadFrequently: true}).getImageData(rx, ry, rw, rh).data;
     const m = new Uint8Array(rw * rh);
-    if (inkFn === 'auto') {
+    if (inkFn === 'auto' || inkFn === 'autoLow') {
       // 스캔본: 글자 진하기(255 - 가장 어두운 색 성분)로 보고, 이 영역에 맞는 기준(오츠)으로 나눔
       const sv = new Uint8Array(rw * rh), hist = new Uint32Array(256);
       for (let i = 0; i < sv.length; i++) { const v = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); sv[i] = v; hist[v]++; }
@@ -91,6 +106,7 @@ const OCR = (() => {
         if (between > best) { best = between; th = t; }
       }
       if (th < 30) return null;
+      if (inkFn === 'autoLow') th = Math.max(25, Math.round(th * 0.6));   // 흐린 스캔: 더 옅은 부분까지 글자로
       for (let i = 0; i < m.length; i++) if (sv[i] > th) m[i] = 1;
     } else {
       for (let i = 0; i < m.length; i++) if (inkFn(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) m[i] = 1;
@@ -129,12 +145,18 @@ const OCR = (() => {
     for (const c of gl) {
       const p = merged[merged.length - 1];
       // 다른 덩어리 안에 쏙 들어간 덩어리 → ①②처럼 동그라미 친 숫자 (문제 번호 아님)
-      if (p && c.x0 > p.x0 && c.x1 < p.x1 && c.y0 > p.y0 && c.y1 < p.y1) return null;
+      if (p && c.x0 > p.x0 && c.x1 < p.x1 && c.y0 > p.y0 && c.y1 < p.y1) { p.circled = true; p.ids.push(c.id); continue; }
       if (p && Math.min(p.x1, c.x1) - Math.max(p.x0, c.x0) > 0.5 * Math.min(p.x1 - p.x0 + 1, c.x1 - c.x0 + 1)) {
         p.x0 = Math.min(p.x0, c.x0); p.x1 = Math.max(p.x1, c.x1); p.y0 = Math.min(p.y0, c.y0); p.y1 = Math.max(p.y1, c.y1); p.ids.push(c.id);
       } else merged.push({...c, ids: [c.id]});
     }
     gl = merged;
+    // 동그라미 글자가 맨 앞이면 번호 아님(①), 뒤에 있으면(번호 뒤 ㊤ 표시) 거기서 끊음
+    {
+      const ci = gl.findIndex(c => c.circled);
+      if (ci === 0) return null;
+      if (ci > 0) gl = gl.slice(0, ci);
+    }
     // 색이 다른 글자(번호 뒤 초록 아이콘, 분홍 [대표] 등)가 나오면 거기서 끊음
     if (opt.colorCut && gl.length > 1) {
       const meanOf = c => {
@@ -149,6 +171,13 @@ const OCR = (() => {
       for (let i = 1; i < gl.length; i++) {
         const ci = meanOf(gl[i]);
         if (Math.hypot(ci[0] - c0[0], ci[1] - c0[1], ci[2] - c0[2]) > 40) { gl = gl.slice(0, i); break; }
+      }
+    }
+    // 숫자 높이에 비해 넓은 빈칸이 나오면 번호는 거기서 끝
+    if (opt.gapCut && gl.length > 1) {
+      const h0 = gl[0].y1 - gl[0].y0 + 1;
+      for (let i = 1; i < gl.length; i++) {
+        if (gl[i].x0 - gl[i - 1].x1 > 0.6 * h0) { gl = gl.slice(0, i); break; }
       }
     }
     if (!gl.length || gl.length > (opt.maxDigits || 4)) return null;
@@ -196,9 +225,10 @@ const OCR = (() => {
           img.data[o] = img.data[o + 1] = img.data[o + 2] = on ? 0 : 255; img.data[o + 3] = 255;
         }
         gx.putImageData(img, 0, 0);
-        const r = readGlyph(normalize(gc, 0, 0, pw, ph), pw / ph);
+        const gv = normalize(gc, 0, 0, pw, ph);
+        const r = readGlyph(gv, pw / ph);
         digits += r.d; worst = Math.max(worst, r.score); minMargin = Math.min(minMargin, r.margin);
-        glyphs.push({d: r.d, score: r.score, x1: c.x0 + px1});
+        glyphs.push({d: r.d, score: r.score, x1: c.x0 + px1, px1: rx + c.x0 + px1, best: r.best, v: gv, a: pw / ph});
       }
     }
     // 뒤쪽 글자가 숫자가 아니면(아이콘·표시 등) 앞부분만 번호로 씀
@@ -213,7 +243,7 @@ const OCR = (() => {
       if (L >= (opt.minPrefix || 2)) {
         const keepX = glyphs[L - 1].x1;
         gl = gl.filter(c => c.x0 <= keepX);
-        digits = digits.slice(0, L); worst = w2;
+        digits = digits.slice(0, L); worst = w2; glyphs.length = L;
         if (gl.length) { const lastG = gl[gl.length - 1]; lastG.x1 = Math.min(lastG.x1, keepX); }
       }
     }
@@ -222,9 +252,9 @@ const OCR = (() => {
     const top = Math.min(...gl.map(c => c.y0)), bot = Math.max(...gl.map(c => c.y1));
     // 숫자 뒤의 마침표 (예: 19.)
     const dot = comps.some(c => c.x0 > right - 1 && c.y1 >= bot - gh * 0.25 && c.y1 - c.y0 < gh * 0.35 && c.x1 - c.x0 < gh * 0.4);
-    return {num: parseInt(digits, 10), digits, dot, score: worst, margin: minMargin, box: {x: rx + left, y: ry + top, w: right - left + 1, h: bot - top + 1}};
+    return {num: parseInt(digits, 10), digits, dot, glyphs, mean: glyphs.reduce((t, g) => t + g.score, 0) / glyphs.length, score: worst, margin: minMargin, box: {x: rx + left, y: ry + top, w: right - left + 1, h: bot - top + 1}};
   }
-  return {readNumber, templates};
+  return {readNumber, templates, learn, reset, rescore, learnedCount};
 })();
 
 const OCR_OK = 0.085;      // 이보다 점수가 작으면 숫자로 인정
@@ -237,7 +267,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
     const col = cols[ci];
     const base = col.pleft ?? col.left;
     const sx = Math.max(0, Math.floor((Math.max(col.x0 + 3, base - 30)) * k));
-    const ex = Math.min(cv.width, Math.ceil(Math.min(col.x1, base + 70) * k));
+    const ex = Math.min(cv.width, Math.ceil(Math.min(col.x1, Math.max(base, col.left) + 70) * k));
     const sy = Math.floor(H * 0.03 * k), ey = Math.min(cv.height, Math.ceil(H * 0.955 * k));
     const w = ex - sx, h = ey - sy;
     if (w < 10 || h < 10) continue;
@@ -270,7 +300,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       let wx0 = 0; while (wx0 < w && !colInk[wx0]) wx0++;
       if (wx0 >= w) continue;
       const leftPt = (sx + wx0) / k;
-      if (leftPt > base + (noText ? 18 : 10) || leftPt < base - 32) continue;
+      if (leftPt > Math.max(base, col.left) + (noText ? 18 : 12) || leftPt < base - 32) continue;
       // 첫 단어(번호)의 끝: 먼저 큰 빈칸 기준으로 자르고, 너무 길면 작은 빈칸 기준으로
       const wordEnd = gapNeed => {
         let e = wx0, blank = 0;
@@ -280,9 +310,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
         return e;
       };
       let wx1 = wordEnd(Math.max(0.75 * sh, 2 * k));
-      if (wx1 - wx0 + 1 > sh * 3.6) wx1 = wordEnd(Math.max(0.45 * sh, 2 * k));
-      if (wx1 - wx0 + 1 > sh * 3.6) wx1 = wordEnd(Math.max(0.25 * sh, 1.5 * k));
-      // 그래도 길면(번호 바로 뒤에 [대표] 같은 표시가 붙음) 앞부분만 잘라 읽어 봄
+      // 길면(번호 바로 뒤에 [대표] 같은 표시가 붙음) 앞부분만 잘라서, 숫자 높이 기준 빈칸으로 번호 끝을 찾음
       if (wx1 - wx0 + 1 > sh * 3.6) wx1 = wx0 + Math.floor(sh * 3.6) - 1;
       const ww = wx1 - wx0 + 1;
       if (ww > sh * 3.6 || ww < sh * 0.15) continue;
@@ -301,27 +329,31 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       const bx = {x: (sx + wx0) / k, y: (sy + y0) / k, x2: (sx + wx1 + 1) / k, y2: (sy + y1) / k};
       if (!noText && items.some(it => it.x2 > bx.x - 1 && it.x < bx.x2 + 1 && it.yb > bx.y && it.top < bx.y2 && /\d/.test(it.s))) continue;
       const inkFn = noText ? 'auto' : isColored ? isColorPx : isInkPx;
-      const popt = {colorCut: isColored, minHr: isColored ? 0.7 : 0.8, prefixLim: isColored ? OCR_OK : OCR_STRICT, minPrefix: isColored ? 1 : 2};
+      const popt = {gapCut: true, colorCut: isColored, minHr: isColored ? 0.7 : 0.8, prefixLim: isColored ? OCR_OK : OCR_STRICT, minPrefix: isColored ? 1 : 2};
       let r = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, ww + 2, sh + 2, inkFn, popt);
-      if (!r && noText) r = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, ww + 2, sh + 2, isColored ? isColorPx : isInkPx, {...popt, minHr: 0.7});
+      // 덜 확실하면 글자를 나누는 기준을 바꿔 가며 다시 읽고, 가장 그럴듯한 것을 씀 (흐린 스캔·연한 색)
+      if (!r || r.mean > OCR_OK) {
+        const alts = noText ? ['autoLow', isColored ? isColorPx : isInkPx] : [isColored ? 'auto' : 'autoLow'];
+        const rank = q => q.score - 0.02 * q.glyphs.length;
+        for (const fn of alts) {
+          let q = null;
+          try { q = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, ww + 2, sh + 2, fn, {...popt, minHr: 0.7}); } catch (e) { q = null; }
+          if (q && q.glyphs.length && (!r || rank(q) < rank(r))) r = q;
+        }
+      }
       if (r && r.digits.length > 4) r = null;
       if (window.__ocrdbg) window.__ocrdbg.push([ci, Math.round((sy + y0) / k), Math.round((sx + wx0) / k), Math.round(ww / k), Math.round(sh / k), isColored, r && r.digits, r && +r.score.toFixed(3)]);
       if (!r) continue;
       const lim = isColored ? OCR_OK : OCR_STRICT;
+      // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
       if (!isColored && r.digits.length < 2 && !r.dot) continue;
-      let weak = false;
-      if (!r.num || r.score > lim) {
-        // 번호처럼 생겼지만 덜 확실함 → 앞뒤 번호와 이어질 때만 그 번호를 쓰고, 아니면 추정
-        const loose = isColored ? 0.24 : (noText ? 0.2 : 0);
-        if (!(r.score < loose && r.digits.length >= (isColored ? 2 : 1))) continue;
-        // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
-        if (!isColored && r.digits.length < 2 && !r.dot) continue;
-        weak = true;
-        if (!r.num) r.num = null;
-      }
+      // 번호처럼 생긴 것은 일단 후보로 두고, 번호 순서(앞뒤 문제)와 함께 최종 판단
+      const loose = isColored ? 0.45 : (noText ? 0.2 : 0.1);
+      if (r.mean > loose) continue;
+      const weak = !r.num || r.score > lim;
       const nb = {x: r.box.x / k - 1, y: r.box.y / k - 1, w: r.box.w / k + 2, h: r.box.h / k + 2, fill: '#ffffff'};
       nb.ink = sampleInk(hi, nb);
-      out.push({src: 'pixel', weak, x: bx.x, y: bx.y, h: bx.y2 - bx.y, yb: bx.y2, col: ci, num: r.num, label: '', strong: true, colored: isColored, ocr: r.score, numBox: nb});
+      out.push({src: 'pixel', k, glyphs: r.glyphs, weak, x: bx.x, y: bx.y, h: bx.y2 - bx.y, yb: bx.y2, col: ci, num: r.num, label: '', strong: true, colored: isColored, ocr: r.score, numBox: nb});
     }
   }
   return out;
@@ -340,10 +372,10 @@ function ocrBadge(hi, b) {
   for (const fn of fns) {
     let r = null;
     try { r = OCR.readNumber(hi.canvas, (b.x + 1) * k, (b.y + 1) * k, (b.w - 2) * k, (b.h - 2) * k, fn, {minHr: 0.65}); } catch (e) { r = null; }
-    if (r && r.num && r.score <= 0.21 && (!best || r.score < best.score)) best = r;
+    if (r && r.glyphs.length && r.mean <= 0.3 && (!best || r.mean < best.mean)) best = r;
   }
-  // 덜 확실하면 weak: 앞뒤 번호와 이어질 때만 인정됨
-  return best ? {num: best.num, weak: best.score > OCR_OK} : null;
+  // 덜 확실하면 weak: 번호 순서와 함께 판단
+  return best ? {num: best.num, weak: best.score > OCR_OK, glyphs: best.glyphs} : null;
 }
 
 // 상자(예: 「대표문제」) 바로 오른쪽에 그림으로 된 번호 읽기

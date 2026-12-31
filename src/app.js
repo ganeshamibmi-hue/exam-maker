@@ -105,6 +105,7 @@ async function openFile(file) {
     if (S.pdf) { try { S.pdf.destroy(); } catch (e) {} }
     S.pdf = pdf; S.docName = file.name;
     S.detected.clear(); S.hiCache.clear(); S.sel = null; S.scanWarned = false;
+    OCR.reset();
     $('docName').textContent = file.name + ' · ' + pdf.numPages + '쪽';
     $('pgCount').textContent = '/ ' + pdf.numPages;
     $('qPage').max = pdf.numPages; $('pg').max = pdf.numPages;
