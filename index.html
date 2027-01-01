@@ -193,6 +193,7 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
     <span id="pgCount">/ 0</span>
     <button id="next" class="btn sm" disabled aria-label="다음 쪽">다음 ▶</button>
     <label class="tool" style="flex-direction:row" title="문제 아래에 큰 빈칸이 있으면 거기서 문제를 끝냅니다"><input id="cutGap" type="checkbox" checked style="width:20px;height:20px;min-height:0"> 큰 빈칸 아래는 자르기 (저작권 문구 등 제외)</label>
+    <label class="tool" style="flex-direction:row" title="문제 아래의 빈 곳(답·풀이 쓰는 칸)도 문제와 함께 잘라 넣습니다"><input id="keepSpace" type="checkbox" checked style="width:20px;height:20px;min-height:0"> 풀이 칸(문제 아래 빈 곳)도 넣기</label>
     <span class="tool" id="numTool" hidden>이 쪽 첫 문제 번호 <input id="numStart" type="number" min="1" step="1" inputmode="numeric"> <button id="numApply" class="btn sm">번호 매기기</button></span>
   </div>
 
@@ -447,7 +448,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null, cutGap: true, skew: new Map()
+  seq: 0, busy: false, renderTask: null, cutGap: true, keepSpace: true, skew: new Map()
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -799,18 +800,28 @@ async function cropToItem(n, r, num, numBox, label) {
   const k = hi.scale;
   const x = clamp(r.x, 0, hi.w), y = clamp(r.y, 0, hi.h);
   const w = clamp(r.w, 1, hi.w - x), h = clamp(r.h, 1, hi.h - y);
+  // 같은 지시문([4~6] 다음을 계산하시오.)을 문제 위에 붙임
+  let pre = null;
+  if (r.pre && r.pre.h > 2 && r.pre.h < 40) {
+    const px = clamp(r.pre.x, 0, hi.w), py = clamp(r.pre.y, 0, hi.h);
+    pre = {x: px, y: py, w: clamp(r.pre.w, 1, hi.w - px), h: clamp(r.pre.h, 1, hi.h - py)};
+  }
+  const gap = pre ? 6 : 0, ph = pre ? pre.h + gap : 0;
+  const W2 = pre ? Math.max(w, pre.w) : w, H2 = h + ph;
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.width = Math.max(1, Math.round(W2 * k)); c.height = Math.max(1, Math.round(H2 * k));
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(hi.canvas, Math.round(x * k), Math.round(y * k), c.width, c.height, 0, 0, c.width, c.height);
+  if (pre) ctx.drawImage(hi.canvas, Math.round(pre.x * k), Math.round(pre.y * k), Math.round(pre.w * k), Math.round(pre.h * k), 0, 0, Math.round(pre.w * k), Math.round(pre.h * k));
+  const bw = Math.round(w * k), bh = Math.round(h * k);
+  ctx.drawImage(hi.canvas, Math.round(x * k), Math.round(y * k), bw, bh, 0, Math.round(ph * k), bw, bh);
   const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
   let nb = null;
   if (numBox) {
     const bx = numBox.x - x, by = numBox.y - y;
-    if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by), w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
+    if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by) + ph, w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
   }
-  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
+  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w: W2, h: H2, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
 }
 
 /* ---------- 담은 문제의 유형 읽기 (뒤에서 차례로) ---------- */
@@ -1276,11 +1287,13 @@ $('selAdd').addEventListener('click', addSelection);
 $('selNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSelection(); } });
 $('numApply').addEventListener('click', applyNumbering);
 $('noticeX').addEventListener('click', () => { clearTimeout(noticeTimer); $('notice').hidden = true; });
-$('cutGap').addEventListener('change', () => {
-  S.cutGap = $('cutGap').checked;
+for (const id of ['cutGap', 'keepSpace']) $(id).addEventListener('change', () => {
+  S.cutGap = $('cutGap').checked; S.keepSpace = $('keepSpace').checked;
+  try { localStorage.setItem('exam-maker-keepSpace', S.keepSpace ? '1' : '0'); } catch (e) {}
   S.detected.clear(); S.sel = null;
   if (S.pdf) showPage(S.page);
 });
+try { if (localStorage.getItem('exam-maker-keepSpace') === '0') { S.keepSpace = false; $('keepSpace').checked = false; } } catch (e) {}
 $('numStart').addEventListener('keydown', e => { if (e.key === 'Enter') applyNumbering(); });
 $('target').addEventListener('change', updateTargetUi);
 $('toStu').addEventListener('click', async () => {
@@ -1632,6 +1645,30 @@ function findPixelNumbers(hi, cols, H, items, noText) {
     const w = ex - sx, h = ey - sy;
     if (w < 10 || h < 10) continue;
     const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(sx, sy, w, h).data;
+    // 세로로 길게 이어진 줄(단 구분선·테두리)은 지움: 안 지우면 모든 줄이 하나로 붙음
+    {
+      const vc = new Uint32Array(w);
+      for (let y = 0; y < h; y++) { let o = y * w * 4; for (let x = 0; x < w; x++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) vc[x]++; }
+      // 기울어진 선은 여러 칸에 나뉘어 있으므로 옆 칸까지 합쳐서 봄
+      const rad = Math.max(1, Math.round(1.5 * k)), kill = new Uint8Array(w);
+      for (let x = 0; x < w; x++) {
+        if (vc[x] < h * 0.08) continue;
+        // 이 근처(±1.5pt)에 잉크가 있는 줄 수 — 세로줄이면 거의 모든 줄, 글자 칸이면 글줄이 있는 곳만
+        // 끊김 없이(짧은 틈 허용) 길게 이어진 길이 — 그래프 축 같은 짧은 세로줄은 남김
+        let rows = 0, run = 0, miss = 0;
+        const a = Math.max(0, x - rad), b = Math.min(w - 1, x + rad), gapOk = 3 * k;
+        for (let y = 0; y < h; y++) {
+          let on = false, o = (y * w + a) * 4;
+          for (let xx = a; xx <= b; xx++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) { on = true; break; }
+          if (on) { run += miss + 1; miss = 0; if (run > rows) rows = run; }
+          else if (++miss > gapOk) { run = 0; miss = 0; }
+        }
+        // 가운데 칸 하나만의 좁은 줄이어야 함 (양옆 바깥은 비어 있음)
+        const side = (xx) => xx < 0 || xx >= w ? 0 : vc[xx];
+        if (rows > h * 0.45 && side(x - 3 * rad) < h * 0.2 && side(x + 3 * rad) < h * 0.2) for (let xx = a; xx <= b; xx++) kill[xx] = 1;
+      }
+      for (let x = 0; x < w; x++) if (kill[x]) for (let y = 0; y < h; y++) { const o = (y * w + x) * 4; d[o] = d[o + 1] = d[o + 2] = 255; }
+    }
     const rowInk = new Uint16Array(h);
     for (let y = 0; y < h; y++) {
       let o = y * w * 4, n = 0;
@@ -1647,6 +1684,21 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       segs.push([y, e - blank]);
       y = e;
     }
+    // 줄들이 가장 많이 시작하는 왼쪽 끝 (본문 왼쪽). 번호는 보통 이보다 왼쪽에 튀어나와 있음
+    const starts = [];
+    for (const [y0, y1] of segs) {
+      let x0 = w;
+      for (let y = y0; y < y1 && x0 > 0; y++) { let o = y * w * 4; for (let x = 0; x < x0; x++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) { x0 = x; break; } }
+      if (x0 < w) starts.push(Math.round((sx + x0) / k));
+    }
+    let bodyLeft = null;
+    {
+      const cnt = new Map();
+      for (const v of starts) for (let dv = -2; dv <= 2; dv++) cnt.set(v + dv, (cnt.get(v + dv) || 0) + (dv ? 1 : 2));
+      let best = 0;
+      for (const [v, n] of cnt) if (n > best) { best = n; bodyLeft = v; }
+      if (best < 6) bodyLeft = null;
+    }
     for (const [y0, y1] of segs) {
       const sh = y1 - y0;
       if (sh < 5 * k || sh > 30 * k) continue;
@@ -1660,7 +1712,9 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       let wx0 = 0; while (wx0 < w && !colInk[wx0]) wx0++;
       if (wx0 >= w) continue;
       const leftPt = (sx + wx0) / k;
-      if (leftPt > Math.max(base, col.left) + (noText ? 18 : 12) || leftPt < base - 32) continue;
+      // 본문 왼쪽 끝을 알면: 그보다 왼쪽에서 시작하는 줄(매달린 번호)도 봄
+      const leftLim = Math.max(Math.max(base, col.left) + (noText ? 18 : 12), bodyLeft != null ? bodyLeft - 6 : -Infinity);
+      if (leftPt > leftLim || leftPt < base - 32) continue;
       // 첫 단어(번호)의 끝: 먼저 큰 빈칸 기준으로 자르고, 너무 길면 작은 빈칸 기준으로
       const wordEnd = gapNeed => {
         let e = wx0, blank = 0;
@@ -1672,7 +1726,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       let wx1 = wordEnd(Math.max(0.75 * sh, 2 * k));
       // 길면(번호 바로 뒤에 [대표] 같은 표시가 붙음) 앞부분만 잘라서, 숫자 높이 기준 빈칸으로 번호 끝을 찾음
       if (wx1 - wx0 + 1 > sh * 3.6) wx1 = wx0 + Math.floor(sh * 3.6) - 1;
-      const ww = wx1 - wx0 + 1;
+      let ww = wx1 - wx0 + 1;
       if (ww > sh * 3.6 || ww < sh * 0.15) continue;
       let sr = 0, sg = 0, sb = 0;
       for (let y = y0; y < y1; y++) {
@@ -1701,6 +1755,19 @@ function findPixelNumbers(hi, cols, H, items, noText) {
           if (q && q.glyphs.length && (!r || rank(q) < rank(r))) r = q;
         }
       }
+      // 번호와 뒤 글((1) 등)이 가깝게 붙어 한 단어로 묶였으면, 더 작은 빈칸에서 잘라 다시 읽음
+      // (원래 읽은 것이 어차피 버려질 만큼 나쁠 때만: 두 자리 번호의 숫자 사이를 자르지 않게)
+      if (!r || r.mean > (isColored ? 0.45 : noText ? 0.2 : 0.1)) {
+        const wx1b = wordEnd(Math.max(0.28 * sh, 1.5 * k));
+        if (wx1b < wx1 && wx1b - wx0 + 1 >= sh * 0.15) {
+          const wwb = wx1b - wx0 + 1;
+          for (const fn of [inkFn, noText ? 'autoLow' : isColored ? 'auto' : 'autoLow']) {
+            let q = null;
+            try { q = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, wwb + 2, sh + 2, fn, {...popt, minHr: 0.7}); } catch (e) { q = null; }
+            if (q && q.glyphs.length && (!r || q.score < r.score - 0.02)) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
+          }
+        }
+      }
       if (r && r.digits.length > 4) r = null;
       if (window.__ocrdbg) window.__ocrdbg.push([ci, Math.round((sy + y0) / k), Math.round((sx + wx0) / k), Math.round(ww / k), Math.round(sh / k), isColored, r && r.digits, r && +r.score.toFixed(3)]);
       const line = {x: bx.x, y: bx.y, x2: bx.x2, yb: bx.y2, h: bx.y2 - bx.y, col: ci, colored: isColored, glyphs: r ? r.glyphs : null, box: r ? r.box : null};
@@ -1708,7 +1775,9 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       if (!r) continue;
       const lim = isColored ? OCR_OK : OCR_STRICT;
       // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
-      if (!isColored && r.digits.length < 2 && !r.dot) continue;
+      // 단, 본문보다 왼쪽에 따로 튀어나온 숫자(매달린 번호)는 한 글자여도 후보로 둠 — 괄호 (1) 같은 것은 제외
+      const hanging = bodyLeft != null && bx.x <= bodyLeft - 6 && r.box.x / k - bx.x < 1.5 && r.glyphs.length === r.digits.length;
+      if (!isColored && r.digits.length < 2 && !r.dot && !hanging) continue;
       // 번호처럼 생긴 것은 일단 후보로 두고, 번호 순서(앞뒤 문제)와 함께 최종 판단
       const loose = isColored ? 0.45 : (noText ? 0.2 : 0.1);
       if (r.mean > loose) continue;
@@ -2000,6 +2069,37 @@ function onAxis(ink, b) {
   }
   return false;
 }
+// 구분선이 없을 때: 쪽 가운데쯤에서 많은 줄이 같은 자리에서 시작하면(오른쪽 단의 왼쪽 끝) 두 단
+function startSplit(ink, W) {
+  const {g, gw, gh} = ink;
+  const lo = Math.floor(gw * 0.3), hi = Math.ceil(gw * 0.7), y0 = Math.floor(gh * 0.06), y1 = Math.floor(gh * 0.95);
+  const hist = new Uint32Array(gw);
+  let inkRows = 0;
+  for (let y = y0; y < y1; y++) {
+    const r = y * gw;
+    let any = false, blank = 99;
+    for (let x = Math.max(0, lo - 14); x < hi; x++) {
+      if (g[r + x]) { any = true; if (blank >= 12 && x >= lo) hist[x]++; blank = 0; } else blank++;
+    }
+    if (any) inkRows++;
+  }
+  if (inkRows < 20) return null;
+  const need = Math.max(10, inkRows * 0.06) * 2;
+  const sc = x => hist[x - 1] + hist[x] * 2 + hist[x + 1];
+  // 왼쪽부터: 시작점이 몰린 자리 중, 바로 왼쪽 띠를 가로지르는 줄이 거의 없는 첫 자리 (번호·지시문이 본문보다 왼쪽에 있으므로)
+  for (let x = lo + 1; x < hi - 1; x++) {
+    const n = sc(x);
+    if (n < need || n < sc(x - 1) || n < sc(x + 1)) continue;
+    let cross = 0, rows = 0;
+    for (let y = y0; y < y1; y++) {
+      const r = y * gw; let on = false, band = false;
+      for (let xx = 0; xx < gw; xx++) if (g[r + xx]) { on = true; if (xx >= x - 10 && xx <= x - 3) { band = true; break; } }
+      if (on) { rows++; if (band) cross++; }
+    }
+    if (cross <= rows * 0.04) return (x - 6) * (W / gw);
+  }
+  return null;
+}
 function pixelSplit(ink, W, H) {
   const {gw} = ink;
   const dv = dividerCols(ink, Math.floor(gw * 0.3), Math.ceil(gw * 0.7));
@@ -2008,6 +2108,8 @@ function pixelSplit(ink, W, H) {
     for (let x = 0; x < gw; x++) if (dv[x] && Math.abs(x - gw / 2) < bd) { bd = Math.abs(x - gw / 2); bx = x; }
     if (bx >= 0) { let j = bx; while (j + 1 < gw && dv[j + 1]) j++; ink.divider = dv; return (bx + j + 1) / 2 + (dv[bx - 1] ? 0 : 0); }
   }
+  // 구분선이 없으면: 오른쪽 단 줄들이 시작하는 자리
+  { let ss = null; try { ss = startSplit(ink, W); } catch (e) { ss = null; } if (ss) return ss; }
   const f = inkProfile(ink);
   const lo = Math.floor(gw * 0.3), hi = Math.ceil(gw * 0.7);
   const line = lineCols(f, Math.max(0, lo - 10), Math.min(gw, hi + 10), f.ext);
@@ -2276,6 +2378,7 @@ async function detectRaw(n, opts) {
   let split = noText ? null : findSplit(chunks, W, H);
   if (!split && sparse && boxes.ink) split = pixelSplit(boxes.ink, W, H);
   // 글이 적은 쪽(그림 문제가 많은 쪽)은 글로 단을 못 나눌 수 있음: 가운데 세로 구분선이 뚜렷하면 두 단
+  if (!split && boxes.ink) { try { split = startSplit(boxes.ink, W); } catch (e) { split = null; } }
   if (!split && !sparse && boxes.ink) {
     try {
       const gw = boxes.ink.gw, dv = dividerCols(boxes.ink, Math.floor(gw * 0.35), Math.ceil(gw * 0.65));
@@ -2562,19 +2665,34 @@ async function detectRaw(n, opts) {
     let textRight = inCol.length ? Math.max(...inCol.map(o => o.x2)) : col.x1;
     textRight = Math.min(textRight, col.x1 - 2);
     const bound = ci === 0 && split ? split - 1 : Math.min(W, textRight + Math.max(14, W * 0.03));
+    // 번호 바로 위의 지시문 줄([4~6] 다음을 계산하시오.)은 그 아래 문제의 것
+    const pref = list.map((c, i) => {
+      const from = i ? list[i - 1].y + list[i - 1].h + 4 : Math.max(0, c.y - 40);
+      let pf = null;
+      // 왼쪽 부분만 봄: 살짝 기운 스캔에서 번호 줄 오른쪽 끝이 지시문 줄과 붙지 않게
+      try { pf = findPreface(hi, left, Math.min(bound, c.x + 150), from, c.y - 1, c.x, items); } catch (e) { pf = null; }
+      if (pf && heads.some(hd => hd.y > pf.y0 - 4 && hd.y < c.y && hd.x >= left - 10 && hd.x < bound)) pf = null;
+      return pf;
+    });
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      const top = Math.max(0, c.y - Math.max(2, c.h * 0.45));
-      let bottom = i + 1 < list.length ? list[i + 1].y - Math.max(2, list[i + 1].h * 0.45) : H * 0.985;
+      const top = pref[i] ? Math.max(0, pref[i].y0 - 2) : Math.max(0, c.y - Math.max(2, c.h * 0.45));
+      let bottom = i + 1 < list.length ? (pref[i + 1] ? pref[i + 1].y0 - 3 : list[i + 1].y - Math.max(2, list[i + 1].h * 0.45)) : H * 0.985;
       // 사이에 제목 막대가 있으면 거기서 끊음
       for (const b of bars) if (b.y > c.y + c.h + 2 && b.y < bottom && b.x < bound && b.x2 > left) bottom = b.y - 2;
       for (const hd of heads) if (hd.y > c.y + c.h + 2 && hd.y - 8 < bottom && hd.x >= left - 10 && hd.x < bound) bottom = hd.y - 8;
       let nb = c.numBox ? {...c.numBox} : null;
       if (nb && !nb.ink) { nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff'; }
-      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap, nb && !nb.center ? nb.ink : null);
+      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap, nb && !nb.center ? nb.ink : null, nb ? nb.x + nb.w : null, S.keepSpace);
       if (!r) continue;
-      result.push({col: ci, num: c.num, guess: !!c.guess, alt: !!c.alt, label: c.label || '', x: r.x, y: r.y, w: r.w, h: r.h, numBox: nb});
+      const f = {col: ci, num: c.num, guess: !!c.guess, alt: !!c.alt, label: c.label || '', x: r.x, y: r.y, w: r.w, h: r.h, numBox: nb};
+      if (pref[i]) f.instr = {x: r.x, y: pref[i].y0 - 1, w: Math.max(r.w, pref[i].x1 - r.x + 2), h: pref[i].y1 - pref[i].y0 + 2, a: pref[i].a, b: pref[i].b};
+      result.push(f);
     }
+  }
+  // [4~6] 지시문은 범위 안의 다른 문제(5, 6번)에도 붙여서 잘라 냄
+  for (const f of result) if (f.instr && f.instr.a != null && f.num === f.instr.a) {
+    for (const g of result) if (g !== f && !g.instr && g.num != null && g.num > f.instr.a && g.num <= f.instr.b) g.pre = {x: f.instr.x, y: f.instr.y, w: f.instr.w, h: f.instr.h};
   }
   // 각 문제가 어느 유형 제목 아래 있는지 (읽는 순서: 왼쪽 단 위→아래, 오른쪽 단 위→아래)
   secs.sort((a, b) => a.col - b.col || a.y - b.y);
@@ -2589,8 +2707,61 @@ async function detectRaw(n, opts) {
   return result;
 }
 
+// 번호 바로 위에 붙은 지시문 한 줄 찾기: 위로는 빈칸이 넉넉하고, 번호 왼쪽 끝 근처에서 시작하는 줄
+function findPreface(hi, x0, x1, yFrom, yTo, numX, items) {
+  if (yTo - yFrom < 8) return null;
+  const k = hi.scale, cv = hi.canvas;
+  const X0 = clamp(Math.floor(x0 * k), 0, cv.width - 1), X1 = clamp(Math.ceil(x1 * k), X0 + 1, cv.width);
+  const Y0 = clamp(Math.floor(yFrom * k), 0, cv.height - 1), Y1 = clamp(Math.ceil(yTo * k), Y0 + 1, cv.height);
+  const w = X1 - X0, h = Y1 - Y0;
+  if (w < 10 || h < 6) return null;
+  const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(X0, Y0, w, h).data;
+  const inkAt = (x, y) => { const o = (y * w + x) * 4; return isInkPx(d[o], d[o + 1], d[o + 2]); };
+  // 세로줄(단 구분선) 칸은 뺌
+  const vc = new Uint32Array(w);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inkAt(x, y)) vc[x]++;
+  // 기울어진 선은 몇 칸에 걸쳐 있으므로 옆 칸까지 묶어서, 거의 모든 줄에 잉크가 있으면 세로줄
+  const skip = new Uint8Array(w), rad = Math.max(2, Math.round(2 * k));
+  for (let x = 0; x < w; x++) {
+    if (vc[x] < h * 0.15) continue;
+    const a = Math.max(0, x - rad), b = Math.min(w - 1, x + rad);
+    let rows = 0;
+    for (let y = 0; y < h; y++) for (let xx = a; xx <= b; xx++) if (inkAt(xx, y)) { rows++; break; }
+    if (rows > h * 0.85) for (let xx = a; xx <= b; xx++) skip[xx] = 1;
+  }
+  const rowInk = new Uint32Array(h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!skip[x] && inkAt(x, y)) rowInk[y]++;
+  // 아래(번호 쪽)부터 첫 줄
+  let b = h - 1; while (b >= 0 && !rowInk[b]) b--;
+  if (b < 0) return null;
+  const gapBelow = (h - 1 - b) / k;
+  let t = b; while (t > 0 && (rowInk[t - 1] || (rowInk[t - 2] && t - 2 >= 0 && b - t < 25 * k))) t--;
+  const lh = (b - t + 1) / k;
+  if (lh < 5 || lh > 16 || gapBelow > Math.max(14, lh * 1.6)) return null;
+  // 그 위는 넉넉히 비어 있어야 (앞 문제의 마지막 줄이 아님)
+  let u = t - 1; while (u >= 0 && !rowInk[u]) u--;
+  const gapAbove = u < 0 ? (t + Y0 / 1) / k : (t - 1 - u) / k;
+  if (u >= 0 && gapAbove < Math.max(gapBelow * 1.3, lh * 0.9)) return null;
+  // 줄의 왼쪽 끝: 번호 왼쪽 끝 근처(본문처럼 들여 쓰지 않음)
+  let lx = w, rx = -1;
+  for (let y = t; y <= b; y++) for (let x = 0; x < w; x++) if (!skip[x] && inkAt(x, y)) { if (x < lx) lx = x; if (x > rx) rx = x; }
+  const lxPt = (X0 + lx) / k, rxPt = (X0 + rx) / k;
+  if (lxPt > numX + 3 || rxPt - lxPt < 30) return null;
+  const y0 = (Y0 + t) / k, y1 = (Y0 + b + 1) / k;
+  const out = {y0, y1, x0: lxPt, x1: rxPt, a: null, b: null};
+  // 글자 정보가 있으면 지시문인지 확인하고 [a~b] 범위를 읽음
+  const line = (items || []).filter(it => it.yb > y0 && it.top < y1 && it.x >= x0 - 2 && it.x < x1).sort((p, q) => p.x - q.x);
+  if (line.length) {
+    const txt = line.map(it => it.s).join('').replace(/\s+/g, '');
+    const m = /^\[(\d{1,4})[~∼～〜\-–](\d{1,4})\]/.exec(txt);
+    if (m) { out.a = +m[1]; out.b = +m[2]; if (out.b < out.a || out.b - out.a > 30) out.a = out.b = null; }
+    else if (!/^[\[(［]/.test(txt) && !/시오\.?$|하여라\.?$|하라\.?$|물음에/.test(txt)) return null;
+  }
+  return out;
+}
+
 // 영역 안의 흰 여백을 잘라 내용에 딱 맞게 (좌표는 pt)
-function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
+function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk, numRight, keepSpace) {
   const k = hi.scale, cv = hi.canvas;
   const X0 = clamp(Math.floor(x0 * k), 0, cv.width - 1), X1 = clamp(Math.ceil(x1 * k), X0 + 1, cv.width);
   const Y0 = clamp(Math.floor(y0 * k), 0, cv.height - 1), Y1 = clamp(Math.ceil(y1 * k), Y0 + 1, cv.height);
@@ -2620,11 +2791,12 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
   let top = 0; while (top < h && rowInk[top] === 0) top++;
   if (top >= h) return null;
   let bot = h - 1; while (bot > top && rowInk[bot] === 0) bot--;
+  let spaceEnd = h - 1;   // 풀이 칸으로 남겨도 되는 아래 끝 (버린 꼬리말 등의 바로 위)
   // 위·아래 끝에 걸친 가로 구분선(얇고 긴 줄)은 떼어냄
   const thin = 2.5 * k;
   for (let rep = 0; rep < 2; rep++) {
     let y = bot; while (y > top && rowInk[y] > 0) y--;
-    if (bot - y <= thin && rowInk[bot] > w * 0.6 && y > top) { bot = y; while (bot > top && rowInk[bot] === 0) bot--; } else break;
+    if (bot - y <= thin && rowInk[bot] > w * 0.6 && y > top) { bot = y; spaceEnd = Math.min(spaceEnd, y); while (bot > top && rowInk[bot] === 0) bot--; } else break;
   }
   {
     let y = top; while (y < bot && rowInk[y] > 0) y++;
@@ -2682,19 +2854,28 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
     for (let i = 0; i + 1 < lines.length; i++) {
       if (lines[i + 1].y0 - lines[i].y1 - 1 < gapPx) continue;
       const before = lines.slice(0, i + 1), after = lines.slice(i + 1);
-      const hs = before.map(L => L.h).filter(h => h >= 4 * k && h <= 30 * k).sort((a, b) => a - b);
-      const bodyH = hs.length ? hs[hs.length >> 1] : 11 * k;
+      // 줄 높이 (번호가 있는 줄은 번호를 빼고 잼: 큰 번호 때문에 본문 크기를 크게 잡지 않게)
+      const lineH = L => {
+        if (numRight == null) return L.h;
+        const xs = Math.max(0, Math.ceil((numRight + 1) * k) - X0);
+        let a = -1, b2 = -1;
+        for (let y = L.y0; y <= L.y1; y++) { let on = false; for (let x = xs; x < w; x++) if (!ruled[x] && ink((y * w + x) * 4)) { on = true; break; } if (on) { if (a < 0) a = y; b2 = y; } }
+        return a < 0 ? L.h : b2 - a + 1;
+      };
+      const hs = before.map(lineH).filter(h => h >= 4 * k && h <= 30 * k).sort((a, b) => a - b);
+      const bodyH = hs.length ? hs[(hs.length - 1) >> 1] : 11 * k;
       const left0 = Math.min(...before.map(leftOf));
       const nearFoot = (Y0 + after[0].y0) / k > hi.h * 0.88;
       // 쪽 맨 아래(꼬리말 자리)는 더 엄격하게
-      const small = !after.some(L => realLine(L, bodyH, nearFoot ? 0.8 : 0.7) || (!nearFoot && ruleLine(L, bodyH)));
+      const small = !after.some(L => realLine(L, bodyH, nearFoot ? 0.8 : 0.65) || (!nearFoot && ruleLine(L, bodyH)));
       // 빈칸 아래 첫 줄이 이 문제 번호와 같은 색 글자로 시작하면 (못 찾은) 다음 문제
-      if (numColor && startsWithColor(after[0], bodyH)) { bot = lines[i].y1; break; }
-      const centered = after.length <= 3 && after.every(L => L.h < 1.1 * bodyH) && leftOf(after[0]) > left0 + w * 0.2;
+      if (numColor && startsWithColor(after[0], bodyH)) { bot = lines[i].y1; spaceEnd = lines[i + 1].y0 - 1; break; }
+      // 가운데 꼬리말: 본문보다 작은 글씨로, 본문 왼쪽보다 한참 오른쪽에서 시작 (들여 쓴 소문제와 구별)
+      const centered = after.length <= 3 && after.every(L => L.h < 0.9 * bodyH) && leftOf(after[0]) > left0 + Math.max(w * 0.2, 40 * k);
       // 다음 문제 사이의 빈칸 아래는 같은 문제(소문제·그림·풀이 칸). 꼬리말은 단의 마지막 문제 아래에만 있음
       // 얼룩·다음 문제 끝자락 같은 자잘한 것만 있으면 어디서든 자름
       const specks = !after.some(L => (L.y1 - L.y0 + 1 >= 0.45 * bodyH && rightOf(L) - leftOf(L) >= bodyH) || ruleLine(L, bodyH));
-      if (specks || (isLast && (small || centered))) { bot = lines[i].y1; break; }
+      if (specks || (isLast && (small || centered))) { bot = lines[i].y1; spaceEnd = lines[i + 1].y0 - 1; break; }
     }
   }
   if (isLast) {
@@ -2715,7 +2896,7 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
       const L = {y0: blockTop, y1: bot}, bh = bodyHOf(top, g);
       const lh = L.y1 - L.y0 + 1;
       const footer = lh < 0.7 * bh || (lh < 0.8 * bh && rightOf(L) - leftOf(L) < 4 * bh) || leftOf(L) > leftOf({y0: top, y1: g}) + w * 0.15;
-      if (g > top && gap >= gapMin && bot - blockTop < smallBlock && absTop > hi.h * 0.86 && footer) bot = g; else break;
+      if (g > top && gap >= gapMin && bot - blockTop < smallBlock && absTop > hi.h * 0.86 && footer) { bot = g; spaceEnd = Math.min(spaceEnd, blockTop - 1); } else break;
     }
   }
   // 남긴 줄(top~bot)만 보고 좌우 여백 계산
@@ -2728,7 +2909,10 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
   let right = w - 1; while (right > left && colInk[right] === 0) right--;
   const pad = 4 * k;
   const rx0 = Math.max(0, X0 + left - pad), ry0 = Math.max(0, Y0 + top - pad);
-  const rx1 = Math.min(cv.width, X0 + right + 1 + pad), ry1 = Math.min(cv.height, Y0 + bot + 1 + pad);
+  // 풀이 칸: 문제 아래 빈 곳을 남김 (내용 높이만큼, 최대 220pt, 다음 것과 3pt 띄움)
+  let extra = pad;
+  if (keepSpace) extra = Math.max(pad, Math.min(spaceEnd - bot - 3 * k, Math.max(40 * k, bot - top), 220 * k));
+  const rx1 = Math.min(cv.width, X0 + right + 1 + pad), ry1 = Math.min(cv.height, Y0 + bot + 1 + extra);
   return {x: rx0 / k, y: ry0 / k, w: (rx1 - rx0) / k, h: (ry1 - ry0) / k};
 }
 

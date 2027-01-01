@@ -13,7 +13,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null, cutGap: true, skew: new Map()
+  seq: 0, busy: false, renderTask: null, cutGap: true, keepSpace: true, skew: new Map()
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -365,18 +365,28 @@ async function cropToItem(n, r, num, numBox, label) {
   const k = hi.scale;
   const x = clamp(r.x, 0, hi.w), y = clamp(r.y, 0, hi.h);
   const w = clamp(r.w, 1, hi.w - x), h = clamp(r.h, 1, hi.h - y);
+  // 같은 지시문([4~6] 다음을 계산하시오.)을 문제 위에 붙임
+  let pre = null;
+  if (r.pre && r.pre.h > 2 && r.pre.h < 40) {
+    const px = clamp(r.pre.x, 0, hi.w), py = clamp(r.pre.y, 0, hi.h);
+    pre = {x: px, y: py, w: clamp(r.pre.w, 1, hi.w - px), h: clamp(r.pre.h, 1, hi.h - py)};
+  }
+  const gap = pre ? 6 : 0, ph = pre ? pre.h + gap : 0;
+  const W2 = pre ? Math.max(w, pre.w) : w, H2 = h + ph;
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.width = Math.max(1, Math.round(W2 * k)); c.height = Math.max(1, Math.round(H2 * k));
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(hi.canvas, Math.round(x * k), Math.round(y * k), c.width, c.height, 0, 0, c.width, c.height);
+  if (pre) ctx.drawImage(hi.canvas, Math.round(pre.x * k), Math.round(pre.y * k), Math.round(pre.w * k), Math.round(pre.h * k), 0, 0, Math.round(pre.w * k), Math.round(pre.h * k));
+  const bw = Math.round(w * k), bh = Math.round(h * k);
+  ctx.drawImage(hi.canvas, Math.round(x * k), Math.round(y * k), bw, bh, 0, Math.round(ph * k), bw, bh);
   const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
   let nb = null;
   if (numBox) {
     const bx = numBox.x - x, by = numBox.y - y;
-    if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by), w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
+    if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by) + ph, w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
   }
-  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
+  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w: W2, h: H2, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
 }
 
 /* ---------- 담은 문제의 유형 읽기 (뒤에서 차례로) ---------- */
@@ -842,11 +852,13 @@ $('selAdd').addEventListener('click', addSelection);
 $('selNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSelection(); } });
 $('numApply').addEventListener('click', applyNumbering);
 $('noticeX').addEventListener('click', () => { clearTimeout(noticeTimer); $('notice').hidden = true; });
-$('cutGap').addEventListener('change', () => {
-  S.cutGap = $('cutGap').checked;
+for (const id of ['cutGap', 'keepSpace']) $(id).addEventListener('change', () => {
+  S.cutGap = $('cutGap').checked; S.keepSpace = $('keepSpace').checked;
+  try { localStorage.setItem('exam-maker-keepSpace', S.keepSpace ? '1' : '0'); } catch (e) {}
   S.detected.clear(); S.sel = null;
   if (S.pdf) showPage(S.page);
 });
+try { if (localStorage.getItem('exam-maker-keepSpace') === '0') { S.keepSpace = false; $('keepSpace').checked = false; } } catch (e) {}
 $('numStart').addEventListener('keydown', e => { if (e.key === 'Enter') applyNumbering(); });
 $('target').addEventListener('change', updateTargetUi);
 $('toStu').addEventListener('click', async () => {

@@ -313,6 +313,30 @@ function findPixelNumbers(hi, cols, H, items, noText) {
     const w = ex - sx, h = ey - sy;
     if (w < 10 || h < 10) continue;
     const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(sx, sy, w, h).data;
+    // 세로로 길게 이어진 줄(단 구분선·테두리)은 지움: 안 지우면 모든 줄이 하나로 붙음
+    {
+      const vc = new Uint32Array(w);
+      for (let y = 0; y < h; y++) { let o = y * w * 4; for (let x = 0; x < w; x++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) vc[x]++; }
+      // 기울어진 선은 여러 칸에 나뉘어 있으므로 옆 칸까지 합쳐서 봄
+      const rad = Math.max(1, Math.round(1.5 * k)), kill = new Uint8Array(w);
+      for (let x = 0; x < w; x++) {
+        if (vc[x] < h * 0.08) continue;
+        // 이 근처(±1.5pt)에 잉크가 있는 줄 수 — 세로줄이면 거의 모든 줄, 글자 칸이면 글줄이 있는 곳만
+        // 끊김 없이(짧은 틈 허용) 길게 이어진 길이 — 그래프 축 같은 짧은 세로줄은 남김
+        let rows = 0, run = 0, miss = 0;
+        const a = Math.max(0, x - rad), b = Math.min(w - 1, x + rad), gapOk = 3 * k;
+        for (let y = 0; y < h; y++) {
+          let on = false, o = (y * w + a) * 4;
+          for (let xx = a; xx <= b; xx++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) { on = true; break; }
+          if (on) { run += miss + 1; miss = 0; if (run > rows) rows = run; }
+          else if (++miss > gapOk) { run = 0; miss = 0; }
+        }
+        // 가운데 칸 하나만의 좁은 줄이어야 함 (양옆 바깥은 비어 있음)
+        const side = (xx) => xx < 0 || xx >= w ? 0 : vc[xx];
+        if (rows > h * 0.45 && side(x - 3 * rad) < h * 0.2 && side(x + 3 * rad) < h * 0.2) for (let xx = a; xx <= b; xx++) kill[xx] = 1;
+      }
+      for (let x = 0; x < w; x++) if (kill[x]) for (let y = 0; y < h; y++) { const o = (y * w + x) * 4; d[o] = d[o + 1] = d[o + 2] = 255; }
+    }
     const rowInk = new Uint16Array(h);
     for (let y = 0; y < h; y++) {
       let o = y * w * 4, n = 0;
@@ -328,6 +352,21 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       segs.push([y, e - blank]);
       y = e;
     }
+    // 줄들이 가장 많이 시작하는 왼쪽 끝 (본문 왼쪽). 번호는 보통 이보다 왼쪽에 튀어나와 있음
+    const starts = [];
+    for (const [y0, y1] of segs) {
+      let x0 = w;
+      for (let y = y0; y < y1 && x0 > 0; y++) { let o = y * w * 4; for (let x = 0; x < x0; x++, o += 4) if (isInkPx(d[o], d[o + 1], d[o + 2])) { x0 = x; break; } }
+      if (x0 < w) starts.push(Math.round((sx + x0) / k));
+    }
+    let bodyLeft = null;
+    {
+      const cnt = new Map();
+      for (const v of starts) for (let dv = -2; dv <= 2; dv++) cnt.set(v + dv, (cnt.get(v + dv) || 0) + (dv ? 1 : 2));
+      let best = 0;
+      for (const [v, n] of cnt) if (n > best) { best = n; bodyLeft = v; }
+      if (best < 6) bodyLeft = null;
+    }
     for (const [y0, y1] of segs) {
       const sh = y1 - y0;
       if (sh < 5 * k || sh > 30 * k) continue;
@@ -341,7 +380,9 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       let wx0 = 0; while (wx0 < w && !colInk[wx0]) wx0++;
       if (wx0 >= w) continue;
       const leftPt = (sx + wx0) / k;
-      if (leftPt > Math.max(base, col.left) + (noText ? 18 : 12) || leftPt < base - 32) continue;
+      // 본문 왼쪽 끝을 알면: 그보다 왼쪽에서 시작하는 줄(매달린 번호)도 봄
+      const leftLim = Math.max(Math.max(base, col.left) + (noText ? 18 : 12), bodyLeft != null ? bodyLeft - 6 : -Infinity);
+      if (leftPt > leftLim || leftPt < base - 32) continue;
       // 첫 단어(번호)의 끝: 먼저 큰 빈칸 기준으로 자르고, 너무 길면 작은 빈칸 기준으로
       const wordEnd = gapNeed => {
         let e = wx0, blank = 0;
@@ -353,7 +394,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       let wx1 = wordEnd(Math.max(0.75 * sh, 2 * k));
       // 길면(번호 바로 뒤에 [대표] 같은 표시가 붙음) 앞부분만 잘라서, 숫자 높이 기준 빈칸으로 번호 끝을 찾음
       if (wx1 - wx0 + 1 > sh * 3.6) wx1 = wx0 + Math.floor(sh * 3.6) - 1;
-      const ww = wx1 - wx0 + 1;
+      let ww = wx1 - wx0 + 1;
       if (ww > sh * 3.6 || ww < sh * 0.15) continue;
       let sr = 0, sg = 0, sb = 0;
       for (let y = y0; y < y1; y++) {
@@ -382,6 +423,19 @@ function findPixelNumbers(hi, cols, H, items, noText) {
           if (q && q.glyphs.length && (!r || rank(q) < rank(r))) r = q;
         }
       }
+      // 번호와 뒤 글((1) 등)이 가깝게 붙어 한 단어로 묶였으면, 더 작은 빈칸에서 잘라 다시 읽음
+      // (원래 읽은 것이 어차피 버려질 만큼 나쁠 때만: 두 자리 번호의 숫자 사이를 자르지 않게)
+      if (!r || r.mean > (isColored ? 0.45 : noText ? 0.2 : 0.1)) {
+        const wx1b = wordEnd(Math.max(0.28 * sh, 1.5 * k));
+        if (wx1b < wx1 && wx1b - wx0 + 1 >= sh * 0.15) {
+          const wwb = wx1b - wx0 + 1;
+          for (const fn of [inkFn, noText ? 'autoLow' : isColored ? 'auto' : 'autoLow']) {
+            let q = null;
+            try { q = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, wwb + 2, sh + 2, fn, {...popt, minHr: 0.7}); } catch (e) { q = null; }
+            if (q && q.glyphs.length && (!r || q.score < r.score - 0.02)) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
+          }
+        }
+      }
       if (r && r.digits.length > 4) r = null;
       if (window.__ocrdbg) window.__ocrdbg.push([ci, Math.round((sy + y0) / k), Math.round((sx + wx0) / k), Math.round(ww / k), Math.round(sh / k), isColored, r && r.digits, r && +r.score.toFixed(3)]);
       const line = {x: bx.x, y: bx.y, x2: bx.x2, yb: bx.y2, h: bx.y2 - bx.y, col: ci, colored: isColored, glyphs: r ? r.glyphs : null, box: r ? r.box : null};
@@ -389,7 +443,9 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       if (!r) continue;
       const lim = isColored ? OCR_OK : OCR_STRICT;
       // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
-      if (!isColored && r.digits.length < 2 && !r.dot) continue;
+      // 단, 본문보다 왼쪽에 따로 튀어나온 숫자(매달린 번호)는 한 글자여도 후보로 둠 — 괄호 (1) 같은 것은 제외
+      const hanging = bodyLeft != null && bx.x <= bodyLeft - 6 && r.box.x / k - bx.x < 1.5 && r.glyphs.length === r.digits.length;
+      if (!isColored && r.digits.length < 2 && !r.dot && !hanging) continue;
       // 번호처럼 생긴 것은 일단 후보로 두고, 번호 순서(앞뒤 문제)와 함께 최종 판단
       const loose = isColored ? 0.45 : (noText ? 0.2 : 0.1);
       if (r.mean > loose) continue;
