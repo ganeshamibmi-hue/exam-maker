@@ -50,8 +50,42 @@ const OCR = (() => {
       if (seen.has(key)) continue;
       seen.add(key);
       T.push({d: dgt, a: (x1 - x0 + 1) / (y1 - y0 + 1), v});
+      // 흐린 저화질 스캔처럼 망가진 모양도 본보기로: 작게 줄였다가(뭉개짐) 진하게/옅게 잘라 봄
+      for (const hpx of [9, 13]) for (const cut of [0.3, 0.62]) {
+        const dv = degrade(c, x0, y0, x1 - x0 + 1, y1 - y0 + 1, hpx, cut);
+        if (dv) T.push({d: dgt, a: dv.a, v: dv.v, deg: true});
+      }
     }
     return T;
+  }
+  const dc = document.createElement('canvas');
+  const dcx = dc.getContext('2d', {willReadFrequently: true});
+  const bc = document.createElement('canvas');
+  const bcx = bc.getContext('2d', {willReadFrequently: true});
+  function degrade(src, sx, sy, sw, sh, hpx, cut) {
+    const wpx = Math.max(2, Math.round(sw / sh * hpx));
+    dc.width = wpx + 2; dc.height = hpx + 2;
+    dcx.fillStyle = '#fff'; dcx.fillRect(0, 0, dc.width, dc.height);
+    dcx.imageSmoothingEnabled = true; dcx.imageSmoothingQuality = 'high';
+    dcx.drawImage(src, sx, sy, sw, sh, 1, 1, wpx, hpx);
+    // 다시 크게 늘려(번짐) 기준값으로 자르면 스캔에서 떼어 낸 글자와 비슷해짐
+    const S = 4;
+    bc.width = dc.width * S; bc.height = dc.height * S;
+    bcx.imageSmoothingEnabled = true; bcx.imageSmoothingQuality = 'high';
+    bcx.fillStyle = '#fff'; bcx.fillRect(0, 0, bc.width, bc.height);
+    bcx.drawImage(dc, 0, 0, bc.width, bc.height);
+    const d = bcx.getImageData(0, 0, bc.width, bc.height).data;
+    const th = 255 * (1 - cut);
+    let x0 = bc.width, y0 = bc.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < bc.height; y++) for (let x = 0; x < bc.width; x++) {
+      const o = (y * bc.width + x) * 4;
+      const on = d[o] < th;
+      d[o] = d[o + 1] = d[o + 2] = on ? 0 : 255;
+      if (on) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return null;
+    bcx.putImageData(new ImageData(d, bc.width, bc.height), 0, 0);
+    return {v: normalize(bc, x0, y0, x1 - x0 + 1, y1 - y0 + 1), a: (x1 - x0 + 1) / (y1 - y0 + 1)};
   }
   // 글자 하나 읽기 → {d, score} (score가 작을수록 확실)
   // 이 책에서 배운 숫자 모양 (확실히 읽은 번호에서 모음)
@@ -177,7 +211,12 @@ const OCR = (() => {
     if (opt.gapCut && gl.length > 1) {
       const h0 = gl[0].y1 - gl[0].y0 + 1;
       for (let i = 1; i < gl.length; i++) {
-        if (gl[i].x0 - gl[i - 1].x1 > 0.6 * h0) { gl = gl.slice(0, i); break; }
+        const gap = gl[i].x0 - gl[i - 1].x1;
+        // 가는 숫자 1은 글자 폭이 좁아 사이가 넓어 보임 (11, 71 등): 좁은 글자 앞뒤는 조금 더 봐 줌
+        const narrow = c => (c.x1 - c.x0 + 1) / (c.y1 - c.y0 + 1) < 0.42 && (c.y1 - c.y0 + 1) >= 0.85 * h0;
+        const digitLike = c => (c.x1 - c.x0 + 1) / (c.y1 - c.y0 + 1) <= 0.85 && (c.y1 - c.y0 + 1) >= 0.85 * h0;
+        const lim = digitLike(gl[i]) && (narrow(gl[i]) || narrow(gl[i - 1])) ? (narrow(gl[i]) ? 1.0 : 0.8) : 0.6;
+        if (gap > lim * h0) { gl = gl.slice(0, i); break; }
       }
     }
     if (!gl.length || gl.length > (opt.maxDigits || 4)) return null;
@@ -263,6 +302,8 @@ const OCR_STRICT = 0.06;   // 검은 글씨(본문과 헷갈릴 수 있음)는 �
 // 단 왼쪽 가장자리에서 그림으로 된 번호 찾기
 function findPixelNumbers(hi, cols, H, items, noText) {
   const k = hi.scale, cv = hi.canvas, out = [];
+  // 번호 자리에 있지만 번호로 못 읽은 줄 (나중에 빠진 번호를 채울 때 씀)
+  out.lines = [];
   for (let ci = 0; ci < cols.length; ci++) {
     const col = cols[ci];
     const base = col.pleft ?? col.left;
@@ -343,6 +384,8 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       }
       if (r && r.digits.length > 4) r = null;
       if (window.__ocrdbg) window.__ocrdbg.push([ci, Math.round((sy + y0) / k), Math.round((sx + wx0) / k), Math.round(ww / k), Math.round(sh / k), isColored, r && r.digits, r && +r.score.toFixed(3)]);
+      const line = {x: bx.x, y: bx.y, x2: bx.x2, yb: bx.y2, h: bx.y2 - bx.y, col: ci, colored: isColored, glyphs: r ? r.glyphs : null, box: r ? r.box : null};
+      out.lines.push(line);
       if (!r) continue;
       const lim = isColored ? OCR_OK : OCR_STRICT;
       // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
@@ -353,6 +396,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       const weak = !r.num || r.score > lim;
       const nb = {x: r.box.x / k - 1, y: r.box.y / k - 1, w: r.box.w / k + 2, h: r.box.h / k + 2, fill: '#ffffff'};
       nb.ink = sampleInk(hi, nb);
+      out.lines.pop();
       out.push({src: 'pixel', k, glyphs: r.glyphs, weak, x: bx.x, y: bx.y, h: bx.y2 - bx.y, yb: bx.y2, col: ci, num: r.num, label: '', strong: true, colored: isColored, ocr: r.score, numBox: nb});
     }
   }

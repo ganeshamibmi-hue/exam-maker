@@ -358,7 +358,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null, cutGap: true
+  seq: 0, busy: false, renderTask: null, cutGap: true, skew: new Map()
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -449,7 +449,7 @@ async function openFile(file) {
     if (token !== S.loadToken) { pdf.destroy(); return; }
     if (S.pdf) { try { S.pdf.destroy(); } catch (e) {} }
     S.pdf = pdf; S.docName = file.name;
-    S.detected.clear(); S.hiCache.clear(); S.sel = null; S.scanWarned = false;
+    S.detected.clear(); S.hiCache.clear(); S.skew.clear(); S.sel = null; S.scanWarned = false;
     OCR.reset();
     $('docName').textContent = file.name + ' · ' + pdf.numPages + '쪽';
     $('pgCount').textContent = '/ ' + pdf.numPages;
@@ -466,6 +466,56 @@ async function openFile(file) {
     if (name === 'PasswordException' || (e && /password/i.test(e.message || ''))) msg = '암호가 걸린 PDF는 열 수 없습니다. 암호를 푼 PDF로 다시 시도해 주세요.';
     toast(msg, true);
   }
+}
+
+/* ---------- 기울기 바로잡기 ---------- */
+// 글줄이 가로로 반듯할 때 줄마다 잉크가 가장 뭉침 → 여러 각도로 기울여 보며 가장 뭉치는 각도를 찾음 (도 단위)
+function estimateSkew(src) {
+  // 가로 1pt 정도 해상도로 줄여서 잉크 점을 모음
+  const f = Math.max(1, src.width / 1400);
+  const W = Math.max(50, Math.round(src.width / f)), H = Math.max(50, Math.round(src.height / f));
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  const tx = t.getContext('2d', {willReadFrequently: true});
+  tx.drawImage(src, 0, 0, W, H);
+  const d = tx.getImageData(0, 0, W, H).data;
+  // 종이 밝기(가장 흔한 밝기)에 맞춘 기준: 종이보다 확실히 어두운 점만 잉크
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < W * H; i++) { const o = i * 4; hist[(d[o] * 3 + d[o + 1] * 6 + d[o + 2]) / 10 | 0]++; }
+  let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > W * H * 0.5) { paper = v; break; } }
+  // 가장 어두운 2% 밝기와 종이 밝기의 중간을 기준으로 (흐리고 연한 스캔도 글자 점이 충분히 모이게)
+  let dark = 0; acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > W * H * 0.02) { dark = v; break; } }
+  const th = paper - Math.max(35, Math.min(90, (paper - dark) * 0.5));
+  const xs = [], ys = [];
+  const mx = Math.floor(W * 0.04), my = Math.floor(H * 0.03);
+  for (let y = my; y < H - my; y++) for (let x = mx; x < W - mx; x++) {
+    const o = (y * W + x) * 4;
+    if ((d[o] * 3 + d[o + 1] * 6 + d[o + 2]) / 10 < th) { xs.push(x); ys.push(y); }
+  }
+  if (xs.length < 800) return 0;
+  const step = Math.max(1, Math.floor(xs.length / 150000));
+  // 반듯한 각도에서는 글줄 사이가 깨끗하게 비어 줄별 잉크 양이 크게 오르내림 → 이웃 줄 차이의 제곱합이 큼
+  const score = a => {
+    const tn = Math.tan(a * Math.PI / 180), off = Math.ceil(W * 0.06) + 2;
+    const h = new Float64Array(H + 2 * off + 2);
+    for (let i = 0; i < xs.length; i += step) { const r = Math.round(ys[i] - (xs[i] - W / 2) * tn) + off; if (r >= 0 && r < h.length) h[r]++; }
+    let sc = 0; for (let r = 1; r < h.length; r++) { const dd = h[r] - h[r - 1]; sc += dd * dd; }
+    return sc;
+  };
+  let best = 0, bs = -1;
+  for (let a = -3; a <= 3.0001; a += 0.1) { const sc = score(a); if (sc > bs) { bs = sc; best = a; } }
+  let b2 = best;
+  for (let a = best - 0.1; a <= best + 0.1001; a += 0.02) { const sc = score(a); if (sc > bs) { bs = sc; b2 = a; } }
+  // 0도보다 확실히 나을 때만
+  return bs > score(0) * 1.008 ? Math.round(b2 * 100) / 100 : 0;
+}
+function rotateCanvas(src, deg) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  // 바깥(새로 드러나는 모서리)은 종이 색으로
+  const sx = src.getContext('2d', {willReadFrequently: true}).getImageData(2, 2, 1, 1).data;
+  x.fillStyle = 'rgb(' + sx[0] + ',' + sx[1] + ',' + sx[2] + ')'; x.fillRect(0, 0, c.width, c.height);
+  x.translate(c.width / 2, c.height / 2); x.rotate(-deg * Math.PI / 180); x.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
 }
 
 /* ---------- 고해상도 렌더 (잘라내기·자동인식용) ---------- */
@@ -485,7 +535,14 @@ function getHi(n) {
     const ctx = c.getContext('2d', {willReadFrequently: true});
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({canvasContext: ctx, viewport: vp}).promise;
-    return {canvas: c, scale, w: vp1.width, h: vp1.height, page, vp1};
+    // 스캔이 기울어져 있으면 바로 세움 (자동 인식·잘라내기 모두 세운 그림을 씀)
+    // (글자 정보가 많은 쪽은 글자 위치와 그림이 어긋나지 않게 그대로 둠)
+    let angle = 0, chars = 0;
+    try { const tc = await page.getTextContent(); for (const it of tc.items) chars += (it.str || '').trim().length; } catch (e) { chars = 0; }
+    if (chars < 150) { try { angle = estimateSkew(c); } catch (e) { angle = 0; } }
+    let canvas = c;
+    if (Math.abs(angle) >= 0.12) { canvas = rotateCanvas(c, angle); S.skew.set(n, angle); } else S.skew.delete(n);
+    return {canvas, scale, w: vp1.width, h: vp1.height, page, vp1, angle};
   })();
   S.hiCache.set(n, p);
   p.catch(() => S.hiCache.delete(n));
@@ -528,8 +585,18 @@ async function showPage(n) {
     drawOverlay();
     const found = await detect(n);
     if (pdf !== S.pdf || n !== S.page) return;
+    // 기울기를 바로잡은 쪽은 화면에도 세운 모양으로 보여 줌 (찾은 상자와 위치가 맞게)
+    if (S.skew.has(n)) {
+      const x = cv.getContext('2d');
+      x.save(); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+      x.translate(cv.width / 2, cv.height / 2); x.rotate(-S.skew.get(n) * Math.PI / 180); x.drawImage(tmp, -tmp.width / 2, -tmp.height / 2); x.restore();
+    }
     drawOverlay();
-    if (found.noText && !S.scanWarned) { S.scanWarned = true; toast('이 PDF는 글자 정보가 없는(스캔) 파일이라 문제를 자동으로 찾지 못합니다. 문제 영역을 마우스로 끌어 선택해 주세요.'); }
+    // 다음 쪽을 미리 살펴 둠 (넘길 때 바로 보이게, 번호 이어짐도 참고)
+    if (n < pdf.numPages && !S.detected.has(n + 1)) {
+      setTimeout(() => { if (pdf === S.pdf && S.page === n && !S.detected.has(n + 1)) detect(n + 1).catch(() => {}); }, 400);
+    }
+    if (found.noText && !found.length && !S.scanWarned) { S.scanWarned = true; toast('이 PDF는 글자 정보가 없는(스캔) 파일이라 문제를 자동으로 찾지 못합니다. 문제 영역을 마우스로 끌어 선택해 주세요.'); }
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return;
     toast(n + '쪽을 그리지 못했습니다.', true);
@@ -1132,7 +1199,7 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
 
 /* =====================================================================
    그림 속 숫자 읽기 (간단한 숫자 OCR)
@@ -1186,8 +1253,42 @@ const OCR = (() => {
       if (seen.has(key)) continue;
       seen.add(key);
       T.push({d: dgt, a: (x1 - x0 + 1) / (y1 - y0 + 1), v});
+      // 흐린 저화질 스캔처럼 망가진 모양도 본보기로: 작게 줄였다가(뭉개짐) 진하게/옅게 잘라 봄
+      for (const hpx of [9, 13]) for (const cut of [0.3, 0.62]) {
+        const dv = degrade(c, x0, y0, x1 - x0 + 1, y1 - y0 + 1, hpx, cut);
+        if (dv) T.push({d: dgt, a: dv.a, v: dv.v, deg: true});
+      }
     }
     return T;
+  }
+  const dc = document.createElement('canvas');
+  const dcx = dc.getContext('2d', {willReadFrequently: true});
+  const bc = document.createElement('canvas');
+  const bcx = bc.getContext('2d', {willReadFrequently: true});
+  function degrade(src, sx, sy, sw, sh, hpx, cut) {
+    const wpx = Math.max(2, Math.round(sw / sh * hpx));
+    dc.width = wpx + 2; dc.height = hpx + 2;
+    dcx.fillStyle = '#fff'; dcx.fillRect(0, 0, dc.width, dc.height);
+    dcx.imageSmoothingEnabled = true; dcx.imageSmoothingQuality = 'high';
+    dcx.drawImage(src, sx, sy, sw, sh, 1, 1, wpx, hpx);
+    // 다시 크게 늘려(번짐) 기준값으로 자르면 스캔에서 떼어 낸 글자와 비슷해짐
+    const S = 4;
+    bc.width = dc.width * S; bc.height = dc.height * S;
+    bcx.imageSmoothingEnabled = true; bcx.imageSmoothingQuality = 'high';
+    bcx.fillStyle = '#fff'; bcx.fillRect(0, 0, bc.width, bc.height);
+    bcx.drawImage(dc, 0, 0, bc.width, bc.height);
+    const d = bcx.getImageData(0, 0, bc.width, bc.height).data;
+    const th = 255 * (1 - cut);
+    let x0 = bc.width, y0 = bc.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < bc.height; y++) for (let x = 0; x < bc.width; x++) {
+      const o = (y * bc.width + x) * 4;
+      const on = d[o] < th;
+      d[o] = d[o + 1] = d[o + 2] = on ? 0 : 255;
+      if (on) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return null;
+    bcx.putImageData(new ImageData(d, bc.width, bc.height), 0, 0);
+    return {v: normalize(bc, x0, y0, x1 - x0 + 1, y1 - y0 + 1), a: (x1 - x0 + 1) / (y1 - y0 + 1)};
   }
   // 글자 하나 읽기 → {d, score} (score가 작을수록 확실)
   // 이 책에서 배운 숫자 모양 (확실히 읽은 번호에서 모음)
@@ -1313,7 +1414,12 @@ const OCR = (() => {
     if (opt.gapCut && gl.length > 1) {
       const h0 = gl[0].y1 - gl[0].y0 + 1;
       for (let i = 1; i < gl.length; i++) {
-        if (gl[i].x0 - gl[i - 1].x1 > 0.6 * h0) { gl = gl.slice(0, i); break; }
+        const gap = gl[i].x0 - gl[i - 1].x1;
+        // 가는 숫자 1은 글자 폭이 좁아 사이가 넓어 보임 (11, 71 등): 좁은 글자 앞뒤는 조금 더 봐 줌
+        const narrow = c => (c.x1 - c.x0 + 1) / (c.y1 - c.y0 + 1) < 0.42 && (c.y1 - c.y0 + 1) >= 0.85 * h0;
+        const digitLike = c => (c.x1 - c.x0 + 1) / (c.y1 - c.y0 + 1) <= 0.85 && (c.y1 - c.y0 + 1) >= 0.85 * h0;
+        const lim = digitLike(gl[i]) && (narrow(gl[i]) || narrow(gl[i - 1])) ? (narrow(gl[i]) ? 1.0 : 0.8) : 0.6;
+        if (gap > lim * h0) { gl = gl.slice(0, i); break; }
       }
     }
     if (!gl.length || gl.length > (opt.maxDigits || 4)) return null;
@@ -1399,6 +1505,8 @@ const OCR_STRICT = 0.06;   // 검은 글씨(본문과 헷갈릴 수 있음)는 �
 // 단 왼쪽 가장자리에서 그림으로 된 번호 찾기
 function findPixelNumbers(hi, cols, H, items, noText) {
   const k = hi.scale, cv = hi.canvas, out = [];
+  // 번호 자리에 있지만 번호로 못 읽은 줄 (나중에 빠진 번호를 채울 때 씀)
+  out.lines = [];
   for (let ci = 0; ci < cols.length; ci++) {
     const col = cols[ci];
     const base = col.pleft ?? col.left;
@@ -1479,6 +1587,8 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       }
       if (r && r.digits.length > 4) r = null;
       if (window.__ocrdbg) window.__ocrdbg.push([ci, Math.round((sy + y0) / k), Math.round((sx + wx0) / k), Math.round(ww / k), Math.round(sh / k), isColored, r && r.digits, r && +r.score.toFixed(3)]);
+      const line = {x: bx.x, y: bx.y, x2: bx.x2, yb: bx.y2, h: bx.y2 - bx.y, col: ci, colored: isColored, glyphs: r ? r.glyphs : null, box: r ? r.box : null};
+      out.lines.push(line);
       if (!r) continue;
       const lim = isColored ? OCR_OK : OCR_STRICT;
       // 검은 숫자 한 글자는 보기 번호(1 2 3…)일 수 있어서, 마침표가 있거나 두 자리 이상일 때만
@@ -1489,6 +1599,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       const weak = !r.num || r.score > lim;
       const nb = {x: r.box.x / k - 1, y: r.box.y / k - 1, w: r.box.w / k + 2, h: r.box.h / k + 2, fill: '#ffffff'};
       nb.ink = sampleInk(hi, nb);
+      out.lines.pop();
       out.push({src: 'pixel', k, glyphs: r.glyphs, weak, x: bx.x, y: bx.y, h: bx.y2 - bx.y, yb: bx.y2, col: ci, num: r.num, label: '', strong: true, colored: isColored, ocr: r.score, numBox: nb});
     }
   }
@@ -1672,7 +1783,15 @@ function findBoxes(hi) {
       out.push({x: x0, y: y0, w, h, x2: x0 + w, y2: y0 + h, kind, fill, rgb});
     }
   }
-  out.ink = {g: inkG, gw, gh};
+  // 흐린 세로 구분선 찾기용: 종이 색보다 조금이라도 어두운 점 (잉크 기준으로는 안 잡히는 연회색 선)
+  const sums = new Uint16Array(gw * gh);
+  const hist = new Uint32Array(766);
+  for (let i = 0; i < gw * gh; i++) { sums[i] = R[i] + G[i] + B[i]; hist[sums[i]]++; }
+  let acc = 0, paper = 765;
+  for (let v = 765; v >= 0; v--) { acc += hist[v]; if (acc > gw * gh * 0.5) { paper = v; break; } }
+  const faint = new Uint8Array(gw * gh);
+  for (let i = 0; i < gw * gh; i++) if (sums[i] < paper - 45) faint[i] = 1;
+  out.ink = {g: inkG, gw, gh, faint};
   return out;
 }
 
@@ -1706,8 +1825,59 @@ function inkProfile(ink) {
   f.ext = ext;
   return f;
 }
+// 쪽 위아래로 길게 이어지는 가는 세로선(단 구분선) 자리 — 흐린 선도 찾음
+function dividerCols(ink, x0, x1) {
+  const {gw, gh, faint} = ink, out = new Uint8Array(gw);
+  if (!faint) return out;
+  const y0 = Math.floor(gh * 0.07), y1 = Math.floor(gh * 0.93), rows = y1 - y0;
+  const fp = new Float32Array(gw);
+  for (let x = Math.max(0, x0 - 8); x < Math.min(gw, x1 + 8); x++) {
+    // 기울어진 선도 잡도록 한 칸 옆까지 봄
+    let c = 0;
+    for (let y = y0; y < y1; y++) { const o = y * gw + x; if (faint[o] || (x + 1 < gw && faint[o + 1])) c++; }
+    fp[x] = c / rows;
+  }
+  for (let x = Math.max(4, x0); x < Math.min(gw - 4, x1); x++) {
+    if (fp[x] < 0.3) continue;
+    let w = 1; while (x + w < gw && fp[x + w] >= 0.3 && w < 5) w++;
+    if (w >= 5) { x += w; continue; }
+    // 양옆은 훨씬 비어 있어야 함 (글자 덩어리가 아님)
+    const side = Math.max(fp[x - 3] || 0, fp[x - 4] || 0, fp[x + w + 2] || 0, fp[x + w + 3] || 0);
+    if (side < fp[x] * 0.45) for (let k = x - 1; k < x + w + 1; k++) out[k] = 1;
+    x += w;
+  }
+  return out;
+}
+// 상자가 납작한 테두리 상자(유형·개념 머리글) 안 윗부분에 있는지: 위아래 가로 테두리가 넓게 이어짐
+function inHeaderFrame(ink, b, col) {
+  const {g, gw, gh, faint} = ink;
+  const on = (x, y) => x >= 0 && y >= 0 && x < gw && y < gh && (g[y * gw + x] || (faint && faint[y * gw + x]));
+  const need = Math.max(80, col.w * 0.5);
+  const runAt = (y) => {
+    // 상자 왼쪽 근처에서 시작하는 긴 가로줄 (한 칸 위아래 흔들림 허용)
+    let best = 0;
+    for (let sx = Math.max(0, Math.floor(b.x) - 16); sx <= Math.floor(b.x) + 24; sx += 2) {
+      let x = sx, gap = 0, len = 0;
+      while (x < gw && gap <= 3) { if (on(x, y) || on(x, y - 1) || on(x, y + 1)) { gap = 0; len = x - sx; } else gap++; x++; }
+      if (len > best) best = len;
+      if (best >= need) break;
+    }
+    return best;
+  };
+  let top = -1;
+  for (let y = Math.floor(b.y) - 14; y <= Math.ceil(b.y2) + 3; y++) if (runAt(y) >= need) { top = y; break; }
+  if (top < 0) return false;
+  for (let y = Math.ceil(b.y2) + 6; y <= top + 80; y++) if (runAt(y) >= need) return true;
+  return false;
+}
 function pixelSplit(ink, W, H) {
   const {gw} = ink;
+  const dv = dividerCols(ink, Math.floor(gw * 0.3), Math.ceil(gw * 0.7));
+  {
+    let bx = -1, bd = Infinity;
+    for (let x = 0; x < gw; x++) if (dv[x] && Math.abs(x - gw / 2) < bd) { bd = Math.abs(x - gw / 2); bx = x; }
+    if (bx >= 0) { let j = bx; while (j + 1 < gw && dv[j + 1]) j++; ink.divider = dv; return (bx + j + 1) / 2 + (dv[bx - 1] ? 0 : 0); }
+  }
   const f = inkProfile(ink);
   const lo = Math.floor(gw * 0.3), hi = Math.ceil(gw * 0.7);
   const line = lineCols(f, Math.max(0, lo - 10), Math.min(gw, hi + 10), f.ext);
@@ -1729,6 +1899,8 @@ function pixelLeft(ink, x0, x1, H) {
   const {g, gw, gh} = ink, starts = [];
   const pf = inkProfile(ink);
   const vline = lineCols(pf, Math.max(0, Math.floor(x0) - 4), Math.min(gw, Math.floor(x1)), pf.ext);
+  const dv = dividerCols(ink, Math.max(0, Math.floor(x0) - 4), Math.min(gw, Math.floor(x1)));
+  for (let x = 0; x < gw; x++) if (dv[x]) { vline[x] = 1; if (x + 1 < gw) vline[x + 1] = 1; if (x + 2 < gw) vline[x + 2] = 1; }
   for (let y = Math.floor(gh * 0.07); y < Math.floor(gh * 0.93); y++) {
     for (let x = Math.max(0, Math.floor(x0) + 4); x < Math.min(gw, Math.floor(x1)); x++) if (g[y * gw + x] && !vline[x]) { starts.push(x); break; }
   }
@@ -1782,6 +1954,54 @@ function longestIncreasing(arr) {
   const out = [];
   for (let i = n ? best : -1; i >= 0; i = prev[i]) out.push(arr[i]);
   return out.reverse();
+}
+
+function median(a) { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; }
+// 두 번호 사이에 빠진 번호 채우기
+function fillGaps(finals, lines, heads, bars, hi, prevLast) {
+  const chain = finals.filter(c => c.num != null && !c.alt).sort((a, b) => a.col - b.col || a.y - b.y);
+  if (chain.length < 2) return;
+  // 쪽 맨 앞 번호가 빠졌고 앞쪽 마지막 번호를 알면, 맨 앞에 가짜 기준을 둠
+  if (prevLast != null && chain[0].num - prevLast >= 2) chain.unshift({num: prevLast, col: -1, y: -1e9, h: 0});
+  const pixels = chain.filter(c => c.src === 'pixel');
+  if (pixels.length < 2) return;
+  const refH = median(pixels.map(c => c.h));
+  const colored = pixels.filter(c => c.colored).length * 2 >= pixels.length;
+  const refX = ci => { const xs = pixels.filter(c => c.col === ci).map(c => c.x); return xs.length ? median(xs) : null; };
+  const refW = median(pixels.map(c => c.numBox ? c.numBox.w : 20));
+  const used = new Set();
+  for (let i = 0; i + 1 < chain.length; i++) {
+    const a = chain[i], b = chain[i + 1], miss = b.num - a.num - 1;
+    if (miss < 1 || miss > 2) continue;
+    const between = lines.filter(L => {
+      if (used.has(L)) return false;
+      const after = a.col < 0 ? true : L.col === a.col ? L.y > a.y + a.h * 0.8 : L.col > a.col;
+      const before = L.col === b.col ? L.y + L.h * 0.8 < b.y : L.col < b.col;
+      if (!after || !before) return false;
+      const rx = refX(L.col);
+      if (rx == null || Math.abs(L.x - rx) > 5) return false;
+      if (Math.abs(L.h - refH) > refH * 0.3) return false;
+      if (L.colored !== colored) return false;
+      if (heads.some(hd => Math.abs(hd.y - L.y) < 8 && Math.abs(hd.x - L.x) < 20)) return false;
+      if (bars.some(br => L.x >= br.x - 2 && L.x <= br.x2 && L.yb >= br.y && L.y <= br.y2)) return false;
+      return true;
+    });
+    if (between.length !== miss) continue;
+    between.sort((p, q) => p.col - q.col || p.y - q.y);
+    between.forEach((L, j) => {
+      const v = a.num + 1 + j;
+      // 읽은 글자가 있으면 그 번호와 얼마나 맞는지 봄 (너무 안 맞으면 추정 표시)
+      const fit = L.glyphs && L.glyphs.length ? glyphFit(L.glyphs, v).cost : 1;
+      const k = hi.scale;
+      let nb;
+      if (L.nb) nb = {...L.nb};
+      else if (L.box) nb = {x: L.box.x / k - 1, y: L.box.y / k - 1, w: L.box.w / k + 2, h: L.box.h / k + 2, fill: '#ffffff'};
+      else nb = {x: L.x - 1, y: L.y - 1, w: Math.min(L.x2 - L.x, refW) + 2, h: L.h + 2, fill: '#ffffff'};
+      nb.ink = sampleInk(hi, nb);
+      used.add(L);
+      finals.push({src: 'pixel', x: L.x, y: L.y, h: L.h, yb: L.yb, col: L.col, num: v, guess: fit > 0.2, label: '', strong: true, colored: L.colored, numBox: nb, filled: true});
+    });
+  }
 }
 
 // 후보 하나가 번호 v일 때의 비용 (작을수록 그럴듯함)
@@ -1897,8 +2117,16 @@ function learnFrom(finals) {
     const prev = finals[i - 1], next = finals[i + 1];
     const chained = (prev && prev.num === c.num - 1) || (next && next.num === c.num + 1);
     if (!chained || candCost(c, c.num) > 0.2) continue;
-    const ds = String(c.num).padStart(c.glyphs.length, '0');
-    c.glyphs.forEach((g, k) => { if (g.best[+ds[k]] < 0.25 && !g.learned) { OCR.learn(g, +ds[k]); g.learned = true; added++; } });
+    // 번호 뒤 표시를 떼어 낸 경우엔 숫자 부분만, 자리를 맞춰서 배움
+    const L = glyphFit(c.glyphs, c.num).L;
+    const ds = String(c.num).padStart(L, '0');
+    for (let k = 0; k < L; k++) {
+      const g = c.glyphs[k], lab = +ds[k];
+      if (g.learned) continue;
+      // 그 글자도 이미 그 숫자에 가깝게 읽힌 것만 (잘못 배우면 다른 번호까지 틀림)
+      const mn = Math.min(...g.best);
+      if (g.best[lab] < 0.22 && g.best[lab] - mn < 0.07) { OCR.learn(g, lab); g.learned = true; added++; }
+    }
   }
   return added > 0;
 }
@@ -1948,6 +2176,8 @@ async function detectRaw(n, opts) {
     // 글자 없는 검은 덩어리는 그림일 수 있음: 흰 숫자 구멍이 있는 상자 모양만 인정
     if (b.kind === 'dark' && !txt && !sparse && !(b.fill > 0.6 && b.fill < 0.93 && b.h >= 9 && b.h <= 30 && b.w <= 70)) continue;
     if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); continue; }   // [유형], [개념] 같은 머리글 상자
+    // 글자 정보가 없어도: 납작한 테두리 상자 안의 작은 상자는 머리글
+    if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); continue; } }
     const cand = {src: 'badge', x: b.x, y: b.y, w: b.w, x2: b.x2, h: b.h, yb: b.y2, col: colOf(b.x + 2), num: null, label: '', strong: true, numBox: null};
     const m = /(\d{1,4})(?!.*\d)/.exec(txt);
     const fillHex = hex(b.rgb), ink = lum(b.rgb) < 165 ? '#ffffff' : '#111111';
@@ -2119,6 +2349,28 @@ async function detectRaw(n, opts) {
     for (const c of accepted) if (c.glyphs) OCR.rescore(c.glyphs);
     finals = decodeSequence(accepted, prevLast);
     learnFrom(finals);
+  }
+  // 두 번호 사이에 하나(또는 둘)가 빠졌으면: 그 사이에서 번호 자리(같은 x, 같은 높이·색)에 있는 줄을 찾아 채움
+  if (pix.lines && pix.lines.length) {
+    // 번호로 읽었지만 순서에 안 맞아 빠진 그림 번호(예: 24를 4로 읽음)도 채울 자리 후보
+    const rej = accepted.filter(c => c.src === 'pixel' && !finals.includes(c)).map(c => ({x: c.x, y: c.y, x2: c.x + (c.numBox ? c.numBox.w : 20), yb: c.yb, h: c.h, col: c.col, colored: !!c.colored, glyphs: c.glyphs, nb: c.numBox}));
+    try { fillGaps(finals, pix.lines.concat(rej), heads, bars, hi, prevLast); } catch (e) { /* 채우기 실패는 무시 */ }
+  }
+  // 앞뒤 번호가 모두 확실하고 딱 이어지면(예: 39, [40], 41) 가운데 것도 확실한 것으로 봄
+  {
+    const ch = finals.filter(c => c.num != null && !c.alt).sort((a, b) => a.col - b.col || a.y - b.y);
+    const sure = ch.map(c => !c.guess);
+    // 확실한 두 번호 사이에 추정들이 빈틈없이 이어지면 모두 확실 (예: 39, [40], [41], 42)
+    for (let i = 1; i + 1 < ch.length; i++) {
+      if (!ch[i].guess || !sure[i - 1]) continue;
+      let j = i; while (j < ch.length && ch[j].guess) j++;
+      if (j >= ch.length || j - i > 3) { i = j; continue; }
+      let ok = true;
+      for (let t = i - 1; t < j; t++) if (ch[t + 1].num !== ch[t].num + 1) ok = false;
+      for (let t = i; t < j; t++) if (ch[t].glyphs && candCost(ch[t], ch[t].num) >= 0.35) ok = false;
+      if (ok) for (let t = i; t < j; t++) ch[t].guess = false;
+      i = j;
+    }
   }
   // 따로 번호가 매겨진 [대표문제] 같은 것 (본 번호 순서와 별개)
   {

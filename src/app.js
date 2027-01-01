@@ -13,7 +13,7 @@ const S = {
   sel: null,             // 지금 선택한 영역 {x,y,w,h,num,numBox}
   items: [],             // 담은 문제
   bitmaps: new Map(),    // id -> ImageBitmap/Image (미리보기·저장용)
-  seq: 0, busy: false, renderTask: null, cutGap: true
+  seq: 0, busy: false, renderTask: null, cutGap: true, skew: new Map()
 };
 
 /* ---------- 라이브러리 준비 ---------- */
@@ -104,7 +104,7 @@ async function openFile(file) {
     if (token !== S.loadToken) { pdf.destroy(); return; }
     if (S.pdf) { try { S.pdf.destroy(); } catch (e) {} }
     S.pdf = pdf; S.docName = file.name;
-    S.detected.clear(); S.hiCache.clear(); S.sel = null; S.scanWarned = false;
+    S.detected.clear(); S.hiCache.clear(); S.skew.clear(); S.sel = null; S.scanWarned = false;
     OCR.reset();
     $('docName').textContent = file.name + ' · ' + pdf.numPages + '쪽';
     $('pgCount').textContent = '/ ' + pdf.numPages;
@@ -121,6 +121,56 @@ async function openFile(file) {
     if (name === 'PasswordException' || (e && /password/i.test(e.message || ''))) msg = '암호가 걸린 PDF는 열 수 없습니다. 암호를 푼 PDF로 다시 시도해 주세요.';
     toast(msg, true);
   }
+}
+
+/* ---------- 기울기 바로잡기 ---------- */
+// 글줄이 가로로 반듯할 때 줄마다 잉크가 가장 뭉침 → 여러 각도로 기울여 보며 가장 뭉치는 각도를 찾음 (도 단위)
+function estimateSkew(src) {
+  // 가로 1pt 정도 해상도로 줄여서 잉크 점을 모음
+  const f = Math.max(1, src.width / 1400);
+  const W = Math.max(50, Math.round(src.width / f)), H = Math.max(50, Math.round(src.height / f));
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  const tx = t.getContext('2d', {willReadFrequently: true});
+  tx.drawImage(src, 0, 0, W, H);
+  const d = tx.getImageData(0, 0, W, H).data;
+  // 종이 밝기(가장 흔한 밝기)에 맞춘 기준: 종이보다 확실히 어두운 점만 잉크
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < W * H; i++) { const o = i * 4; hist[(d[o] * 3 + d[o + 1] * 6 + d[o + 2]) / 10 | 0]++; }
+  let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > W * H * 0.5) { paper = v; break; } }
+  // 가장 어두운 2% 밝기와 종이 밝기의 중간을 기준으로 (흐리고 연한 스캔도 글자 점이 충분히 모이게)
+  let dark = 0; acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > W * H * 0.02) { dark = v; break; } }
+  const th = paper - Math.max(35, Math.min(90, (paper - dark) * 0.5));
+  const xs = [], ys = [];
+  const mx = Math.floor(W * 0.04), my = Math.floor(H * 0.03);
+  for (let y = my; y < H - my; y++) for (let x = mx; x < W - mx; x++) {
+    const o = (y * W + x) * 4;
+    if ((d[o] * 3 + d[o + 1] * 6 + d[o + 2]) / 10 < th) { xs.push(x); ys.push(y); }
+  }
+  if (xs.length < 800) return 0;
+  const step = Math.max(1, Math.floor(xs.length / 150000));
+  // 반듯한 각도에서는 글줄 사이가 깨끗하게 비어 줄별 잉크 양이 크게 오르내림 → 이웃 줄 차이의 제곱합이 큼
+  const score = a => {
+    const tn = Math.tan(a * Math.PI / 180), off = Math.ceil(W * 0.06) + 2;
+    const h = new Float64Array(H + 2 * off + 2);
+    for (let i = 0; i < xs.length; i += step) { const r = Math.round(ys[i] - (xs[i] - W / 2) * tn) + off; if (r >= 0 && r < h.length) h[r]++; }
+    let sc = 0; for (let r = 1; r < h.length; r++) { const dd = h[r] - h[r - 1]; sc += dd * dd; }
+    return sc;
+  };
+  let best = 0, bs = -1;
+  for (let a = -3; a <= 3.0001; a += 0.1) { const sc = score(a); if (sc > bs) { bs = sc; best = a; } }
+  let b2 = best;
+  for (let a = best - 0.1; a <= best + 0.1001; a += 0.02) { const sc = score(a); if (sc > bs) { bs = sc; b2 = a; } }
+  // 0도보다 확실히 나을 때만
+  return bs > score(0) * 1.008 ? Math.round(b2 * 100) / 100 : 0;
+}
+function rotateCanvas(src, deg) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  // 바깥(새로 드러나는 모서리)은 종이 색으로
+  const sx = src.getContext('2d', {willReadFrequently: true}).getImageData(2, 2, 1, 1).data;
+  x.fillStyle = 'rgb(' + sx[0] + ',' + sx[1] + ',' + sx[2] + ')'; x.fillRect(0, 0, c.width, c.height);
+  x.translate(c.width / 2, c.height / 2); x.rotate(-deg * Math.PI / 180); x.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
 }
 
 /* ---------- 고해상도 렌더 (잘라내기·자동인식용) ---------- */
@@ -140,7 +190,14 @@ function getHi(n) {
     const ctx = c.getContext('2d', {willReadFrequently: true});
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({canvasContext: ctx, viewport: vp}).promise;
-    return {canvas: c, scale, w: vp1.width, h: vp1.height, page, vp1};
+    // 스캔이 기울어져 있으면 바로 세움 (자동 인식·잘라내기 모두 세운 그림을 씀)
+    // (글자 정보가 많은 쪽은 글자 위치와 그림이 어긋나지 않게 그대로 둠)
+    let angle = 0, chars = 0;
+    try { const tc = await page.getTextContent(); for (const it of tc.items) chars += (it.str || '').trim().length; } catch (e) { chars = 0; }
+    if (chars < 150) { try { angle = estimateSkew(c); } catch (e) { angle = 0; } }
+    let canvas = c;
+    if (Math.abs(angle) >= 0.12) { canvas = rotateCanvas(c, angle); S.skew.set(n, angle); } else S.skew.delete(n);
+    return {canvas, scale, w: vp1.width, h: vp1.height, page, vp1, angle};
   })();
   S.hiCache.set(n, p);
   p.catch(() => S.hiCache.delete(n));
@@ -183,8 +240,18 @@ async function showPage(n) {
     drawOverlay();
     const found = await detect(n);
     if (pdf !== S.pdf || n !== S.page) return;
+    // 기울기를 바로잡은 쪽은 화면에도 세운 모양으로 보여 줌 (찾은 상자와 위치가 맞게)
+    if (S.skew.has(n)) {
+      const x = cv.getContext('2d');
+      x.save(); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+      x.translate(cv.width / 2, cv.height / 2); x.rotate(-S.skew.get(n) * Math.PI / 180); x.drawImage(tmp, -tmp.width / 2, -tmp.height / 2); x.restore();
+    }
     drawOverlay();
-    if (found.noText && !S.scanWarned) { S.scanWarned = true; toast('이 PDF는 글자 정보가 없는(스캔) 파일이라 문제를 자동으로 찾지 못합니다. 문제 영역을 마우스로 끌어 선택해 주세요.'); }
+    // 다음 쪽을 미리 살펴 둠 (넘길 때 바로 보이게, 번호 이어짐도 참고)
+    if (n < pdf.numPages && !S.detected.has(n + 1)) {
+      setTimeout(() => { if (pdf === S.pdf && S.page === n && !S.detected.has(n + 1)) detect(n + 1).catch(() => {}); }, 400);
+    }
+    if (found.noText && !found.length && !S.scanWarned) { S.scanWarned = true; toast('이 PDF는 글자 정보가 없는(스캔) 파일이라 문제를 자동으로 찾지 못합니다. 문제 영역을 마우스로 끌어 선택해 주세요.'); }
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return;
     toast(n + '쪽을 그리지 못했습니다.', true);
@@ -787,4 +854,4 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
