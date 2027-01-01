@@ -232,6 +232,20 @@ function inHeaderFrame(ink, b, col) {
   for (let y = Math.ceil(b.y2) + 6; y <= top + 80; y++) if (runAt(y) >= need) return true;
   return false;
 }
+// 칠한 상자가 그래프 막대인지: 바닥에 상자보다 양옆으로 더 긴 가로줄(축)이 붙어 있음
+function onAxis(ink, b) {
+  const {g, gw, gh} = ink;
+  const on = (x, y) => x >= 0 && y >= 0 && x < gw && y < gh && g[y * gw + x];
+  for (let y = Math.floor(b.y2) - 1; y <= Math.ceil(b.y2) + 3; y++) {
+    let l = Math.floor(b.x), r = Math.ceil(b.x2), miss = 0;
+    if (!on(l + 1, y) && !on(r - 1, y)) continue;
+    for (let x = l; x > l - 40 && miss <= 2; x--) { if (on(x, y)) { miss = 0; l = x; } else miss++; }
+    miss = 0;
+    for (let x = r; x < r + 40 && miss <= 2; x++) { if (on(x, y)) { miss = 0; r = x; } else miss++; }
+    if (b.x - l >= 6 && r - b.x2 >= 6) return true;
+  }
+  return false;
+}
 function pixelSplit(ink, W, H) {
   const {gw} = ink;
   const dv = dividerCols(ink, Math.floor(gw * 0.3), Math.ceil(gw * 0.7));
@@ -507,6 +521,20 @@ async function detectRaw(n, opts) {
   const sparse = noText || chunks.filter(c => c.yb > H * 0.07 && c.yb < H * 0.93).length < 12;
   let split = noText ? null : findSplit(chunks, W, H);
   if (!split && sparse && boxes.ink) split = pixelSplit(boxes.ink, W, H);
+  // 글이 적은 쪽(그림 문제가 많은 쪽)은 글로 단을 못 나눌 수 있음: 가운데 세로 구분선이 뚜렷하면 두 단
+  if (!split && !sparse && boxes.ink) {
+    try {
+      const gw = boxes.ink.gw, dv = dividerCols(boxes.ink, Math.floor(gw * 0.35), Math.ceil(gw * 0.65));
+      let bx = -1, bd = Infinity;
+      for (let x = 0; x < gw; x++) if (dv[x] && Math.abs(x - gw / 2) < bd) { bd = Math.abs(x - gw / 2); bx = x; }
+      if (bx >= 0) {
+        let j = bx; while (j + 1 < gw && dv[j + 1]) j++;
+        const sx = (bx + j + 1) / 2 * (W / gw);
+        const l = chunks.filter(c => c.x2 <= sx + 2).length, r = chunks.filter(c => c.x >= sx - 2).length;
+        if (l >= 3 && r >= 3) split = sx;
+      }
+    } catch (e) { /* 그대로 한 단 */ }
+  }
   const cols = split ? [{x0: 0, x1: split}, {x0: split, x1: W}] : [{x0: 0, x1: W}];
   const colOf = x => (split && x >= split ? 1 : 0);
   for (const col of cols) {
@@ -539,6 +567,9 @@ async function detectRaw(n, opts) {
     if (b.w > Math.min(150, col.w * 0.4) || b.w / b.h > 8 || b.w / b.h < 0.55) continue;
     if (b.x < col.x0 - 2) continue;
     if (b.x > col.left + Math.max(30, col.w * 0.15)) continue;
+    // 번호 상자는 글줄 높이 정도: 키 큰 상자나 축 위의 막대(그래프)는 그림
+    if (b.h > 26) continue;
+    if (boxes.ink) { let ax = false; try { ax = onAxis(boxes.ink, b); } catch (e) { ax = false; } if (ax) continue; }
     const inside = itemsIn(items, b, 1.5);
     const txt = inside.map(i => i.s).join('').replace(/\s+/g, '');
     // 상자 옆이나 아래에 문제 글이 있어야 함
@@ -784,10 +815,10 @@ async function detectRaw(n, opts) {
       // 사이에 제목 막대가 있으면 거기서 끊음
       for (const b of bars) if (b.y > c.y + c.h + 2 && b.y < bottom && b.x < bound && b.x2 > left) bottom = b.y - 2;
       for (const hd of heads) if (hd.y > c.y + c.h + 2 && hd.y - 8 < bottom && hd.x >= left - 10 && hd.x < bound) bottom = hd.y - 8;
-      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap);
-      if (!r) continue;
       let nb = c.numBox ? {...c.numBox} : null;
       if (nb && !nb.ink) { nb.ink = sampleInk(hi, nb); nb.fill = '#ffffff'; }
+      const r = trimRegion(hi, left, top, bound, bottom, i + 1 >= list.length, textRight, S.cutGap, nb && !nb.center ? nb.ink : null);
+      if (!r) continue;
       result.push({col: ci, num: c.num, guess: !!c.guess, alt: !!c.alt, label: c.label || '', x: r.x, y: r.y, w: r.w, h: r.h, numBox: nb});
     }
   }
@@ -805,7 +836,7 @@ async function detectRaw(n, opts) {
 }
 
 // 영역 안의 흰 여백을 잘라 내용에 딱 맞게 (좌표는 pt)
-function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
+function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap, numInk) {
   const k = hi.scale, cv = hi.canvas;
   const X0 = clamp(Math.floor(x0 * k), 0, cv.width - 1), X1 = clamp(Math.ceil(x1 * k), X0 + 1, cv.width);
   const Y0 = clamp(Math.floor(y0 * k), 0, cv.height - 1), Y1 = clamp(Math.ceil(y1 * k), Y0 + 1, cv.height);
@@ -845,13 +876,71 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
     let y = top; while (y < bot && rowInk[y] > 0) y++;
     if (y - top <= thin && rowInk[top] > w * 0.6 && y < bot) { top = y; while (top < bot && rowInk[top] === 0) top++; }
   }
+  const leftOf = L => {
+    for (let x = 0; x < w; x++) if (!ruled[x]) for (let y = L.y0; y <= L.y1; y++) if (ink((y * w + x) * 4)) return x;
+    return w;
+  };
+  const rightOf = L => {
+    for (let x = w - 1; x >= 0; x--) if (!ruled[x]) for (let y = L.y0; y <= L.y1; y++) if (ink((y * w + x) * 4)) return x;
+    return -1;
+  };
+  // 본문 크기 이상이고 폭도 있는 줄 (얼룩·세로줄 조각·작은 글씨가 아님)
+  const realLine = (L, bh, r = 0.7) => L.y1 - L.y0 + 1 >= r * bh && rightOf(L) - leftOf(L) >= 1.5 * bh;
+  // 얇고 긴 줄 (수직선·그래프 축 등 그림의 일부)
+  const ruleLine = (L, bh) => L.y1 - L.y0 + 1 <= Math.max(0.35 * bh, 2.5 * k) && rightOf(L) - leftOf(L) >= 4 * bh;
+  // 번호가 뚜렷한 색이면 그 색 (검정·회색 번호는 본문과 구별할 수 없어 쓰지 않음)
+  let numColor = null;
+  if (numInk && /^#[0-9a-f]{6}$/i.test(numInk)) {
+    const v = [1, 3, 5].map(i => parseInt(numInk.substr(i, 2), 16));
+    if (Math.max(...v) - Math.min(...v) >= 30) numColor = v;
+  }
+  const startsWithColor = (L, bh) => {
+    const x0 = leftOf(L); let n = 0;
+    for (let y = L.y0; y <= L.y1; y++) for (let x = x0; x < Math.min(w, x0 + 2 * bh); x++) {
+      const o = (y * w + x) * 4;
+      const r = d[o], g = d[o + 1], b = d[o + 2];
+      if (Math.max(r, g, b) - Math.min(r, g, b) >= 22 && Math.abs(r - numColor[0]) + Math.abs(g - numColor[1]) + Math.abs(b - numColor[2]) < 100) n++;
+    }
+    return n >= bh * bh * 0.12;
+  };
+  // 글줄 높이의 가운데 값 (본문 글자 크기)
+  const bodyHOf = (y0, y1) => {
+    const hs = []; let st = -1;
+    for (let y = y0; y <= y1 + 1; y++) {
+      const on = y <= y1 && rowInk[y] > 0;
+      if (on && st < 0) st = y; else if (!on && st >= 0) { const h = y - st; if (h >= 4 * k && h <= 30 * k) hs.push(h); st = -1; }
+    }
+    hs.sort((a, b) => a - b);
+    return hs.length ? hs[hs.length >> 1] : 11 * k;
+  };
   if (cutGap) {
-    // 문제 아래로 큰 빈칸이 나오면 문제는 거기서 끝 (그 아래 저작권 문구·꼬리말 등은 버림)
+    // 문제 아래로 큰 빈칸이 나오고, 그 아래가 작은 글씨·가운데 글(저작권 문구·꼬리말 등)이면 거기서 끝.
+    // 빈칸 아래가 보통 크기의 글((2) 소문제 등)이나 그림이면 같은 문제로 봄
     const gapPx = Math.max(28, hi.h * 0.034) * k;
-    let blank = 0;
-    for (let y = top; y <= bot; y++) {
-      if (rowInk[y] > 0) blank = 0;
-      else if (++blank >= gapPx) { bot = y - blank; while (bot > top && rowInk[bot] === 0) bot--; break; }
+    const lines = [], mg = Math.max(2, Math.round(2 * k));
+    for (let y = top; y <= bot;) {
+      if (!rowInk[y]) { y++; continue; }
+      let y1 = y, e = y;
+      while (e <= bot && (rowInk[e] || e - y1 <= mg)) { if (rowInk[e]) y1 = e; e++; }
+      lines.push({y0: y, y1, h: y1 - y + 1});
+      y = y1 + 1;
+    }
+    for (let i = 0; i + 1 < lines.length; i++) {
+      if (lines[i + 1].y0 - lines[i].y1 - 1 < gapPx) continue;
+      const before = lines.slice(0, i + 1), after = lines.slice(i + 1);
+      const hs = before.map(L => L.h).filter(h => h >= 4 * k && h <= 30 * k).sort((a, b) => a - b);
+      const bodyH = hs.length ? hs[hs.length >> 1] : 11 * k;
+      const left0 = Math.min(...before.map(leftOf));
+      const nearFoot = (Y0 + after[0].y0) / k > hi.h * 0.88;
+      // 쪽 맨 아래(꼬리말 자리)는 더 엄격하게
+      const small = !after.some(L => realLine(L, bodyH, nearFoot ? 0.8 : 0.7) || (!nearFoot && ruleLine(L, bodyH)));
+      // 빈칸 아래 첫 줄이 이 문제 번호와 같은 색 글자로 시작하면 (못 찾은) 다음 문제
+      if (numColor && startsWithColor(after[0], bodyH)) { bot = lines[i].y1; break; }
+      const centered = after.length <= 3 && after.every(L => L.h < 1.1 * bodyH) && leftOf(after[0]) > left0 + w * 0.2;
+      // 다음 문제 사이의 빈칸 아래는 같은 문제(소문제·그림·풀이 칸). 꼬리말은 단의 마지막 문제 아래에만 있음
+      // 얼룩·다음 문제 끝자락 같은 자잘한 것만 있으면 어디서든 자름
+      const specks = !after.some(L => (L.y1 - L.y0 + 1 >= 0.45 * bodyH && rightOf(L) - leftOf(L) >= bodyH) || ruleLine(L, bodyH));
+      if (specks || (isLast && (small || centered))) { bot = lines[i].y1; break; }
     }
   }
   if (isLast) {
@@ -868,7 +957,11 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
       let g = blockTop - 1; while (g > top && rowInk[g] === 0) g--;
       const gap = blockTop - 1 - g;
       const absTop = (Y0 + blockTop) / k;
-      if (g > top && gap >= gapMin && bot - blockTop < smallBlock && absTop > hi.h * 0.86) bot = g; else break;
+      // 본문과 같은 크기로 왼쪽에 맞춘 줄((3) 소문제 등)은 꼬리말이 아님
+      const L = {y0: blockTop, y1: bot}, bh = bodyHOf(top, g);
+      const lh = L.y1 - L.y0 + 1;
+      const footer = lh < 0.7 * bh || (lh < 0.8 * bh && rightOf(L) - leftOf(L) < 4 * bh) || leftOf(L) > leftOf({y0: top, y1: g}) + w * 0.15;
+      if (g > top && gap >= gapMin && bot - blockTop < smallBlock && absTop > hi.h * 0.86 && footer) bot = g; else break;
     }
   }
   // 남긴 줄(top~bot)만 보고 좌우 여백 계산
