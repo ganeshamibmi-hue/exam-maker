@@ -105,7 +105,7 @@ async function openFile(file) {
     if (S.pdf) { try { S.pdf.destroy(); } catch (e) {} }
     S.pdf = pdf; S.docName = file.name;
     S.detected.clear(); S.hiCache.clear(); S.skew.clear(); S.sel = null; S.scanWarned = false;
-    OCR.reset();
+    OCR.reset(); Types.reset();
     $('docName').textContent = file.name + ' · ' + pdf.numPages + '쪽';
     $('pgCount').textContent = '/ ' + pdf.numPages;
     $('qPage').max = pdf.numPages; $('pg').max = pdf.numPages;
@@ -376,7 +376,27 @@ async function cropToItem(n, r, num, numBox, label) {
     const bx = numBox.x - x, by = numBox.y - y;
     if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by), w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
   }
-  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb};
+  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
+}
+
+/* ---------- 담은 문제의 유형 읽기 (뒤에서 차례로) ---------- */
+let typeQueue = Promise.resolve();
+function attachType(it, n, col, y, sec) {
+  const doc = S.pdf;
+  typeQueue = typeQueue.then(async () => {
+    if (doc !== S.pdf) return;
+    try { it.type = await Types.resolveAt(n, col, y, sec); } catch (e) { it.type = null; }
+    it.typeDone = true;
+    if (S.items.includes(it)) renderList();
+    if (it.onType) it.onType(it.type);
+  });
+  return typeQueue;
+}
+// 직접 그린 영역이 어느 단인지 (찾은 문제들의 단 위치로 판단)
+function colAt(found, x) {
+  const right = found.filter(f => f.col === 1);
+  if (!right.length) return 0;
+  return x >= Math.min(...right.map(f => f.x)) - 20 ? 1 : 0;
 }
 
 async function addItems(newOnes) {
@@ -426,7 +446,9 @@ async function quickAdd() {
       const f = found.find(x => x.num === num && !x.alt) || found.find(x => x.num === num);
       if (!f) { missing.push(num); continue; }
       if (!sid && S.items.some(it => it.src === S.docName && it.page === n && it.num === num)) { dup.push(num); continue; }
-      got.push(await cropToItem(n, f, num, f.numBox, f.label));
+      const it = await cropToItem(n, f, num, f.numBox, f.label);
+      attachType(it, n, f.col || 0, f.y, f.sec != null && f.sec >= 0 ? f.sec : null);
+      got.push(it);
     }
     const res = got.length ? await deliverItems(got) : null;
     busy(false);
@@ -475,6 +497,7 @@ async function addSelection() {
       if (f) s.numBox = {...f.numBox};
     }
     const it = await cropToItem(S.page, s, s.num, s.numBox, s.label);
+    { const fd = await detect(S.page); attachType(it, S.page, colAt(fd, s.x), s.y, null); }
     const sid = targetSid();
     const res = await deliverItems([it]);
     S.sel = null; busy(false); drawOverlay();
@@ -526,6 +549,9 @@ function renderList() {
     const img = document.createElement('img'); img.src = it.url; img.alt = (i + 1) + '번 문제 미리보기';
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.textContent = it.page + '쪽 ' + (it.label ? it.label + ' ' : '') + (it.num ? it.num + '번' : '직접 선택');
+    const ty = document.createElement('small'); ty.className = 'ty';
+    ty.textContent = it.type ? Types.label(it.type) : (it.typeDone ? '유형 모름' : '유형 읽는 중…');
+    meta.appendChild(ty);
     const sm = document.createElement('small'); sm.textContent = it.src; meta.appendChild(sm);
     const acts = document.createElement('div'); acts.className = 'acts';
     const mk = (txt, label, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.title = label; b.setAttribute('aria-label', label); b.disabled = !!dis; b.addEventListener('click', fn); return b; };
@@ -543,6 +569,7 @@ function renderList() {
   $('save').disabled = S.items.length === 0;
   $('clearAll').disabled = S.items.length === 0;
   updateToStu();
+  try { Students.updateRec(); } catch (e) { /* 학생 관리 준비 전 */ }
 }
 function updateToStu() {
   const n = S.items.filter(it => it.checked).length;
@@ -854,4 +881,4 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {Types: () => Types, inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};

@@ -9,7 +9,7 @@ def safe(js):
 pdfjs = (libs/'pdfjs-dist-3.11.174/package/legacy/build/pdf.min.js').read_text()
 pdflib = (libs/'pdf-lib-1.17.1/package/dist/pdf-lib.min.js').read_text()
 worker = base64.b64encode((libs/'pdfjs-dist-3.11.174/package/legacy/build/pdf.worker.min.js').read_bytes()).decode()
-parts = [p for p in ['app.js', 'ocr.js', 'detect.js', 'store.js', 'students.js'] if (here/p).exists()]
+parts = [p for p in ['app.js', 'ocr.js', 'detect.js', 'types.js', 'store.js', 'students.js'] if (here/p).exists()]
 app = "{\n'use strict';\n" + "\n".join((here/p).read_text() for p in parts) + "\n}\n"
 for name, val in [('PDFJS', safe(pdfjs)), ('PDFLIB', safe(pdflib)), ('WORKER', worker), ('APP', safe(app))]:
     t = t.replace('/*%s*/' % name, val, 1)

@@ -115,17 +115,55 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 #notice button{position:absolute;top:6px;right:6px;width:36px;height:36px;border:0;background:none;color:var(--mute);font-size:18px;cursor:pointer}
 #notice .bar{height:3px;background:var(--ok);margin-top:10px;border-radius:2px;transform-origin:left;animation:shrink linear forwards}
 @keyframes shrink{to{transform:scaleX(0)}}
+.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.stsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stsum div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.stsum b{display:block;font-size:24px;line-height:1.2}
+.stsum small{color:var(--mute);font-size:13px}
+#prgList li{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:15px;overflow-wrap:anywhere}
+#prgList small{display:block;color:var(--mute);font-size:13px}
+.ty{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-top:6px}
+.ty .nm{overflow-wrap:anywhere;font-size:15px}
+.ty .nm small{display:block;color:var(--mute);font-size:13px}
+.ty .nm input{min-height:36px;padding:4px 8px;width:100%}
+.ty .bar{height:10px;background:var(--panel);border-radius:5px;overflow:hidden;border:1px solid var(--line)}
+.ty .bar i{display:block;height:100%;background:var(--ok)}
+.ty.weak .bar i{background:#d9822b}.ty.bad .bar i{background:#b3261e}
+.ty .pc{font-size:13px;color:var(--mute);text-align:right}
+.ty .acts{display:flex;gap:4px}
+@media(max-width:560px){.ty{grid-template-columns:minmax(0,1fr) 80px}.ty .acts{grid-column:1/-1}}
+#prList li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#prList .t{overflow-wrap:anywhere}
+#prList .t small{display:block;color:var(--mute);font-size:13px}
+#prList .acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:640px){#prList li{grid-template-columns:minmax(0,1fr)}#prList .acts{justify-content:flex-start}}
+.rd{white-space:nowrap}
+.rd{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--panel);margin-right:6px;vertical-align:1px}
+.rd.r1{background:#ffe4d6;color:#8a2a0a}.rd.r2{background:#ffd3cc;color:#8a1a0a}.rd.r3{background:#f7c0c0;color:#7a0000}
+.score{font-weight:700}
+#pp{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px}
+#ppGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+#ppGrid .it{position:relative;display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);cursor:pointer;font-size:13px;text-align:left}
+#ppGrid .it img{width:100%;height:110px;object-fit:contain;background:#fff;border-radius:4px}
+#ppGrid .it .no{font-weight:700;font-size:15px}
+#ppGrid .it small{color:var(--mute);overflow-wrap:anywhere}
+#ppGrid .it.x{border-color:#b3261e;background:light-dark(#fff1f0,#2a1514)}
+#ppGrid .it.x::after{content:"✕ 틀림";position:absolute;top:6px;right:8px;color:#b3261e;font-weight:700}
+#ppGrid .it.pk{border-color:var(--sel);box-shadow:0 0 0 2px var(--sel)}
+#ppGrid .wk{display:flex;align-items:center;gap:6px;font-size:13px;color:#b3261e;font-weight:700}
+#ppGrid .wk input{width:18px;height:18px}
+#wrGrid .wkb{color:#b3261e;font-weight:700}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}#notice .bar{animation:none}}
 </style>
 </head>
 <body>
 <header class="top">
-  <h1>문제집으로 시험지 만들기</h1>
-  <p>문제집 PDF를 열고, 쪽과 문제 번호를 넣으면 그 문제를 잘라 시험지 PDF로 만들어 줍니다.</p>
+  <h1>과외 준비실</h1>
+  <p>문제집 PDF에서 문제를 골라 프린트를 만들고, 학생별로 채점·오답·약한 유형·진도를 관리합니다. 모든 자료는 이 브라우저 안에만 저장됩니다.</p>
 </header>
 
 <nav class="tabs" role="tablist">
-  <button id="tabMaker" role="tab" aria-selected="true" aria-controls="viewMaker">시험지 만들기</button>
+  <button id="tabMaker" role="tab" aria-selected="true" aria-controls="viewMaker">프린트 만들기</button>
   <button id="tabStudents" role="tab" aria-selected="false" aria-controls="viewStudents">학생 관리</button>
 </nav>
 
@@ -211,6 +249,16 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
     <button id="save" class="btn primary" style="width:100%;margin-top:10px" disabled>PDF로 저장</button>
     <p id="saveHint" class="hint" style="margin-top:6px">파일 이름에 \ / : * ? " &lt; &gt; | 는 쓸 수 없어 자동으로 빠집니다.</p>
   </div>
+
+  <div class="card" id="recCard" hidden>
+    <h2 style="font-size:18px;margin-bottom:6px">학생 기록에 저장</h2>
+    <p class="hint" style="margin-bottom:8px">이 프린트를 학생 기록에 남겨 두면, 나중에 채점하고 틀린 문제로 오답·오오답 프린트를 만들 수 있습니다.</p>
+    <div class="row">
+      <label style="flex:1">학생<select id="recStu"></select></label>
+      <button id="recSave" class="btn sm">학생 기록에 저장</button>
+    </div>
+    <p id="recInfo" class="hint" style="margin-top:6px"></p>
+  </div>
 </aside>
 </main>
 
@@ -263,15 +311,55 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
       </div>
 
       <div class="card">
+        <h2 style="font-size:20px;margin-bottom:8px">학습 현황</h2>
+        <div id="stSum" class="stsum"></div>
+        <h3 style="font-size:16px;margin:12px 0 6px">진도</h3>
+        <ul id="prgList" class="plain"></ul>
+        <p id="prgNone" class="hint">학생 기록에 저장한 프린트가 없어 진도를 아직 모릅니다. 「숙제·기록」에 「진도」로 직접 적어도 됩니다.</p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="font-size:20px">약한 유형</h2>
+          <span class="hint">정답률이 낮은 유형부터</span>
+        </div>
+        <p class="hint" style="margin:6px 0">채점한 결과를 유형(문제집의 「유형 09 ○○」 제목)별로 모았습니다. 유형 이름이 잘못 읽혔으면 ✎로 고치세요. 고친 이름은 그 책 전체에 적용됩니다.</p>
+        <div id="tyList"></div>
+        <p id="tyNone" class="hint">아직 채점한 문제가 없습니다.</p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="font-size:20px">프린트 <span id="prCount" style="font-size:15px;color:var(--mute)"></span></h2>
+        </div>
+        <p class="hint" style="margin:6px 0">「프린트 만들기」에서 만든 프린트를 「학생 기록에 저장」하면 여기에 쌓입니다. 「채점」에서 틀린 문제를 누르고, 틀린 문제로 오답 → 오오답 → 오오오답 프린트를 이어서 만들 수 있습니다. 오오답부터 또 틀린 문제는 약점으로 표시됩니다.</p>
+        <ul id="prList" class="plain"></ul>
+        <p id="prNone" class="hint">아직 저장한 프린트가 없습니다.</p>
+        <div id="pp" hidden>
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <h3 id="ppTitle" style="font-size:17px"></h3>
+            <button id="ppClose" class="btn sm">닫기</button>
+          </div>
+          <p id="ppHint" class="hint" style="margin:6px 0"></p>
+          <div id="ppGrid"></div>
+          <div class="row" style="margin-top:10px">
+            <button id="ppAll" class="btn sm">모두 맞음</button>
+            <button id="ppGo" class="btn primary sm">저장</button>
+            <span id="ppScore" class="hint"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
         <h2 style="font-size:20px;margin-bottom:8px">숙제·기록</h2>
         <div class="row">
           <label>날짜<input id="lgDate" type="date"></label>
-          <label>종류<select id="lgKind"><option>숙제</option><option>메모</option><option>상담</option><option>시험</option><option>기타</option></select></label>
+          <label>종류<select id="lgKind"><option>숙제</option><option>진도</option><option>메모</option><option>상담</option><option>시험</option><option>기타</option></select></label>
           <label style="flex:1 1 200px">내용<input id="lgText" type="text" maxlength="2000" autocomplete="off" placeholder="예: 쎈 p.30~35 풀어 오기"></label>
           <button id="lgAdd" class="btn primary">기록 추가</button>
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
-          <label class="tool" style="flex-direction:row">보기<select id="lgFilter"><option value="all">전체</option><option value="hw">숙제만</option><option value="todo">안 한 숙제</option></select></label>
+          <label class="tool" style="flex-direction:row">보기<select id="lgFilter"><option value="all">전체</option><option value="hw">숙제만</option><option value="todo">안 한 숙제</option><option value="prg">진도만</option></select></label>
           <span id="lgCount" class="hint"></span>
         </div>
         <ul id="lgList"></ul>
@@ -279,18 +367,19 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 
       <div class="card">
         <div class="row" style="justify-content:space-between;align-items:center">
-          <h2 style="font-size:20px">오답 문제 <span id="wrCount" style="font-size:15px;color:var(--mute)"></span></h2>
-          <label class="check" style="min-height:0"><input id="wrShowSolved" type="checkbox"> 해결한 문제도 보기</label>
+          <h2 style="font-size:20px">문제 보관함 <span id="wrCount" style="font-size:15px;color:var(--mute)"></span></h2>
+          <label class="tool" style="flex-direction:row">보기<select id="wrView"><option value="wrong">틀린 문제</option><option value="weak">약점 문제</option><option value="all">모든 문제</option><option value="solved">해결한 문제</option></select></label>
         </div>
-        <p class="hint" style="margin:6px 0">「시험지 만들기」에서 「담을 곳」을 이 학생으로 바꾸고 문제를 담으면 여기에 모입니다. 같은 문제를 또 틀리면 틀린 횟수가 늘어납니다.</p>
+        <p class="hint" style="margin:6px 0">이 학생이 푼 문제가 모두 모입니다. 골라서 오답 프린트를 만들거나, 약점으로 표시할 수 있습니다.</p>
         <div class="row">
           <button id="wrAll" class="btn sm">전체 선택</button>
           <button id="wrPrint" class="btn primary sm">오답 프린트 만들기</button>
+          <button id="wrWeak" class="btn sm">약점으로 표시</button>
           <button id="wrSolve" class="btn sm">해결로 표시</button>
           <button id="wrDel" class="btn sm danger">삭제</button>
         </div>
         <div id="wrGrid"></div>
-        <p id="wrNone" class="hint" style="margin-top:8px">아직 저장한 오답이 없습니다.</p>
+        <p id="wrNone" class="hint" style="margin-top:8px">아직 문제가 없습니다.</p>
       </div>
     </div>
   </section>

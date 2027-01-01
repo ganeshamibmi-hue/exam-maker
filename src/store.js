@@ -3,19 +3,20 @@
    인터넷으로 보내지 않습니다. 쓸 수 없는 환경이면 메모리에만 둡니다.
    ===================================================================== */
 const Store = (() => {
-  const STORES = ['students', 'logs', 'wrongs'];
-  const mem = {students: new Map(), logs: new Map(), wrongs: new Map()};
+  // wrongs: 학생이 푼 문제(그림·채점 기록), prints: 학생에게 준 프린트
+  const STORES = ['students', 'logs', 'wrongs', 'prints'];
+  const mem = {students: new Map(), logs: new Map(), wrongs: new Map(), prints: new Map()};
   let db = null, mode = 'memory';
 
   function openDb() {
     return new Promise((res, rej) => {
       let r;
-      try { r = indexedDB.open('exam-maker-students', 1); } catch (e) { rej(e); return; }
+      try { r = indexedDB.open('exam-maker-students', 2); } catch (e) { rej(e); return; }
       const t = setTimeout(() => rej(new Error('timeout')), 6000);
       r.onupgradeneeded = () => {
         const d = r.result;
         if (!d.objectStoreNames.contains('students')) d.createObjectStore('students', {keyPath: 'id'});
-        for (const s of ['logs', 'wrongs']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, {keyPath: 'id'}).createIndex('sid', 'sid');
+        for (const s of ['logs', 'wrongs', 'prints']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, {keyPath: 'id'}).createIndex('sid', 'sid');
       };
       r.onsuccess = () => { clearTimeout(t); res(r.result); };
       r.onerror = () => { clearTimeout(t); rej(r.error); };
@@ -63,11 +64,12 @@ const Store = (() => {
     await run(store, os => os.delete(id));
   }
   // 학생과 그 학생의 기록·오답을 한 번에 삭제
-  async function delStudent(sid, logIds, wrongIds) {
+  async function delStudent(sid, logIds, wrongIds, printIds = []) {
     if (!db) {
       mem.students.delete(sid);
       logIds.forEach(id => mem.logs.delete(id));
       wrongIds.forEach(id => mem.wrongs.delete(id));
+      printIds.forEach(id => mem.prints.delete(id));
       return;
     }
     await new Promise((res, rej) => {
@@ -75,6 +77,7 @@ const Store = (() => {
       tx.objectStore('students').delete(sid);
       logIds.forEach(id => tx.objectStore('logs').delete(id));
       wrongIds.forEach(id => tx.objectStore('wrongs').delete(id));
+      printIds.forEach(id => tx.objectStore('prints').delete(id));
       tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort'));
     });
   }

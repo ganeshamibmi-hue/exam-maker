@@ -115,17 +115,55 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 #notice button{position:absolute;top:6px;right:6px;width:36px;height:36px;border:0;background:none;color:var(--mute);font-size:18px;cursor:pointer}
 #notice .bar{height:3px;background:var(--ok);margin-top:10px;border-radius:2px;transform-origin:left;animation:shrink linear forwards}
 @keyframes shrink{to{transform:scaleX(0)}}
+.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.stsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stsum div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.stsum b{display:block;font-size:24px;line-height:1.2}
+.stsum small{color:var(--mute);font-size:13px}
+#prgList li{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:15px;overflow-wrap:anywhere}
+#prgList small{display:block;color:var(--mute);font-size:13px}
+.ty{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-top:6px}
+.ty .nm{overflow-wrap:anywhere;font-size:15px}
+.ty .nm small{display:block;color:var(--mute);font-size:13px}
+.ty .nm input{min-height:36px;padding:4px 8px;width:100%}
+.ty .bar{height:10px;background:var(--panel);border-radius:5px;overflow:hidden;border:1px solid var(--line)}
+.ty .bar i{display:block;height:100%;background:var(--ok)}
+.ty.weak .bar i{background:#d9822b}.ty.bad .bar i{background:#b3261e}
+.ty .pc{font-size:13px;color:var(--mute);text-align:right}
+.ty .acts{display:flex;gap:4px}
+@media(max-width:560px){.ty{grid-template-columns:minmax(0,1fr) 80px}.ty .acts{grid-column:1/-1}}
+#prList li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#prList .t{overflow-wrap:anywhere}
+#prList .t small{display:block;color:var(--mute);font-size:13px}
+#prList .acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:640px){#prList li{grid-template-columns:minmax(0,1fr)}#prList .acts{justify-content:flex-start}}
+.rd{white-space:nowrap}
+.rd{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--panel);margin-right:6px;vertical-align:1px}
+.rd.r1{background:#ffe4d6;color:#8a2a0a}.rd.r2{background:#ffd3cc;color:#8a1a0a}.rd.r3{background:#f7c0c0;color:#7a0000}
+.score{font-weight:700}
+#pp{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px}
+#ppGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+#ppGrid .it{position:relative;display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);cursor:pointer;font-size:13px;text-align:left}
+#ppGrid .it img{width:100%;height:110px;object-fit:contain;background:#fff;border-radius:4px}
+#ppGrid .it .no{font-weight:700;font-size:15px}
+#ppGrid .it small{color:var(--mute);overflow-wrap:anywhere}
+#ppGrid .it.x{border-color:#b3261e;background:light-dark(#fff1f0,#2a1514)}
+#ppGrid .it.x::after{content:"✕ 틀림";position:absolute;top:6px;right:8px;color:#b3261e;font-weight:700}
+#ppGrid .it.pk{border-color:var(--sel);box-shadow:0 0 0 2px var(--sel)}
+#ppGrid .wk{display:flex;align-items:center;gap:6px;font-size:13px;color:#b3261e;font-weight:700}
+#ppGrid .wk input{width:18px;height:18px}
+#wrGrid .wkb{color:#b3261e;font-weight:700}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}#notice .bar{animation:none}}
 </style>
 </head>
 <body>
 <header class="top">
-  <h1>문제집으로 시험지 만들기</h1>
-  <p>문제집 PDF를 열고, 쪽과 문제 번호를 넣으면 그 문제를 잘라 시험지 PDF로 만들어 줍니다.</p>
+  <h1>과외 준비실</h1>
+  <p>문제집 PDF에서 문제를 골라 프린트를 만들고, 학생별로 채점·오답·약한 유형·진도를 관리합니다. 모든 자료는 이 브라우저 안에만 저장됩니다.</p>
 </header>
 
 <nav class="tabs" role="tablist">
-  <button id="tabMaker" role="tab" aria-selected="true" aria-controls="viewMaker">시험지 만들기</button>
+  <button id="tabMaker" role="tab" aria-selected="true" aria-controls="viewMaker">프린트 만들기</button>
   <button id="tabStudents" role="tab" aria-selected="false" aria-controls="viewStudents">학생 관리</button>
 </nav>
 
@@ -211,6 +249,16 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
     <button id="save" class="btn primary" style="width:100%;margin-top:10px" disabled>PDF로 저장</button>
     <p id="saveHint" class="hint" style="margin-top:6px">파일 이름에 \ / : * ? " &lt; &gt; | 는 쓸 수 없어 자동으로 빠집니다.</p>
   </div>
+
+  <div class="card" id="recCard" hidden>
+    <h2 style="font-size:18px;margin-bottom:6px">학생 기록에 저장</h2>
+    <p class="hint" style="margin-bottom:8px">이 프린트를 학생 기록에 남겨 두면, 나중에 채점하고 틀린 문제로 오답·오오답 프린트를 만들 수 있습니다.</p>
+    <div class="row">
+      <label style="flex:1">학생<select id="recStu"></select></label>
+      <button id="recSave" class="btn sm">학생 기록에 저장</button>
+    </div>
+    <p id="recInfo" class="hint" style="margin-top:6px"></p>
+  </div>
 </aside>
 </main>
 
@@ -263,15 +311,55 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
       </div>
 
       <div class="card">
+        <h2 style="font-size:20px;margin-bottom:8px">학습 현황</h2>
+        <div id="stSum" class="stsum"></div>
+        <h3 style="font-size:16px;margin:12px 0 6px">진도</h3>
+        <ul id="prgList" class="plain"></ul>
+        <p id="prgNone" class="hint">학생 기록에 저장한 프린트가 없어 진도를 아직 모릅니다. 「숙제·기록」에 「진도」로 직접 적어도 됩니다.</p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="font-size:20px">약한 유형</h2>
+          <span class="hint">정답률이 낮은 유형부터</span>
+        </div>
+        <p class="hint" style="margin:6px 0">채점한 결과를 유형(문제집의 「유형 09 ○○」 제목)별로 모았습니다. 유형 이름이 잘못 읽혔으면 ✎로 고치세요. 고친 이름은 그 책 전체에 적용됩니다.</p>
+        <div id="tyList"></div>
+        <p id="tyNone" class="hint">아직 채점한 문제가 없습니다.</p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="font-size:20px">프린트 <span id="prCount" style="font-size:15px;color:var(--mute)"></span></h2>
+        </div>
+        <p class="hint" style="margin:6px 0">「프린트 만들기」에서 만든 프린트를 「학생 기록에 저장」하면 여기에 쌓입니다. 「채점」에서 틀린 문제를 누르고, 틀린 문제로 오답 → 오오답 → 오오오답 프린트를 이어서 만들 수 있습니다. 오오답부터 또 틀린 문제는 약점으로 표시됩니다.</p>
+        <ul id="prList" class="plain"></ul>
+        <p id="prNone" class="hint">아직 저장한 프린트가 없습니다.</p>
+        <div id="pp" hidden>
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <h3 id="ppTitle" style="font-size:17px"></h3>
+            <button id="ppClose" class="btn sm">닫기</button>
+          </div>
+          <p id="ppHint" class="hint" style="margin:6px 0"></p>
+          <div id="ppGrid"></div>
+          <div class="row" style="margin-top:10px">
+            <button id="ppAll" class="btn sm">모두 맞음</button>
+            <button id="ppGo" class="btn primary sm">저장</button>
+            <span id="ppScore" class="hint"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
         <h2 style="font-size:20px;margin-bottom:8px">숙제·기록</h2>
         <div class="row">
           <label>날짜<input id="lgDate" type="date"></label>
-          <label>종류<select id="lgKind"><option>숙제</option><option>메모</option><option>상담</option><option>시험</option><option>기타</option></select></label>
+          <label>종류<select id="lgKind"><option>숙제</option><option>진도</option><option>메모</option><option>상담</option><option>시험</option><option>기타</option></select></label>
           <label style="flex:1 1 200px">내용<input id="lgText" type="text" maxlength="2000" autocomplete="off" placeholder="예: 쎈 p.30~35 풀어 오기"></label>
           <button id="lgAdd" class="btn primary">기록 추가</button>
         </div>
         <div class="row" style="margin-top:10px;align-items:center">
-          <label class="tool" style="flex-direction:row">보기<select id="lgFilter"><option value="all">전체</option><option value="hw">숙제만</option><option value="todo">안 한 숙제</option></select></label>
+          <label class="tool" style="flex-direction:row">보기<select id="lgFilter"><option value="all">전체</option><option value="hw">숙제만</option><option value="todo">안 한 숙제</option><option value="prg">진도만</option></select></label>
           <span id="lgCount" class="hint"></span>
         </div>
         <ul id="lgList"></ul>
@@ -279,18 +367,19 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
 
       <div class="card">
         <div class="row" style="justify-content:space-between;align-items:center">
-          <h2 style="font-size:20px">오답 문제 <span id="wrCount" style="font-size:15px;color:var(--mute)"></span></h2>
-          <label class="check" style="min-height:0"><input id="wrShowSolved" type="checkbox"> 해결한 문제도 보기</label>
+          <h2 style="font-size:20px">문제 보관함 <span id="wrCount" style="font-size:15px;color:var(--mute)"></span></h2>
+          <label class="tool" style="flex-direction:row">보기<select id="wrView"><option value="wrong">틀린 문제</option><option value="weak">약점 문제</option><option value="all">모든 문제</option><option value="solved">해결한 문제</option></select></label>
         </div>
-        <p class="hint" style="margin:6px 0">「시험지 만들기」에서 「담을 곳」을 이 학생으로 바꾸고 문제를 담으면 여기에 모입니다. 같은 문제를 또 틀리면 틀린 횟수가 늘어납니다.</p>
+        <p class="hint" style="margin:6px 0">이 학생이 푼 문제가 모두 모입니다. 골라서 오답 프린트를 만들거나, 약점으로 표시할 수 있습니다.</p>
         <div class="row">
           <button id="wrAll" class="btn sm">전체 선택</button>
           <button id="wrPrint" class="btn primary sm">오답 프린트 만들기</button>
+          <button id="wrWeak" class="btn sm">약점으로 표시</button>
           <button id="wrSolve" class="btn sm">해결로 표시</button>
           <button id="wrDel" class="btn sm danger">삭제</button>
         </div>
         <div id="wrGrid"></div>
-        <p id="wrNone" class="hint" style="margin-top:8px">아직 저장한 오답이 없습니다.</p>
+        <p id="wrNone" class="hint" style="margin-top:8px">아직 문제가 없습니다.</p>
       </div>
     </div>
   </section>
@@ -450,7 +539,7 @@ async function openFile(file) {
     if (S.pdf) { try { S.pdf.destroy(); } catch (e) {} }
     S.pdf = pdf; S.docName = file.name;
     S.detected.clear(); S.hiCache.clear(); S.skew.clear(); S.sel = null; S.scanWarned = false;
-    OCR.reset();
+    OCR.reset(); Types.reset();
     $('docName').textContent = file.name + ' · ' + pdf.numPages + '쪽';
     $('pgCount').textContent = '/ ' + pdf.numPages;
     $('qPage').max = pdf.numPages; $('pg').max = pdf.numPages;
@@ -721,7 +810,27 @@ async function cropToItem(n, r, num, numBox, label) {
     const bx = numBox.x - x, by = numBox.y - y;
     if (bx > -4 && by > -4 && bx < w && by < h) nb = {x: Math.max(0, bx), y: Math.max(0, by), w: numBox.w, h: numBox.h, fill: numBox.fill || '#ffffff', ink: numBox.ink || '#111111', center: !!numBox.center};
   }
-  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb};
+  return {id: ++S.seq, src: S.docName, page: n, num: num || null, label: label || '', w, h, blob, url: URL.createObjectURL(blob), numBox: nb, type: null};
+}
+
+/* ---------- 담은 문제의 유형 읽기 (뒤에서 차례로) ---------- */
+let typeQueue = Promise.resolve();
+function attachType(it, n, col, y, sec) {
+  const doc = S.pdf;
+  typeQueue = typeQueue.then(async () => {
+    if (doc !== S.pdf) return;
+    try { it.type = await Types.resolveAt(n, col, y, sec); } catch (e) { it.type = null; }
+    it.typeDone = true;
+    if (S.items.includes(it)) renderList();
+    if (it.onType) it.onType(it.type);
+  });
+  return typeQueue;
+}
+// 직접 그린 영역이 어느 단인지 (찾은 문제들의 단 위치로 판단)
+function colAt(found, x) {
+  const right = found.filter(f => f.col === 1);
+  if (!right.length) return 0;
+  return x >= Math.min(...right.map(f => f.x)) - 20 ? 1 : 0;
 }
 
 async function addItems(newOnes) {
@@ -771,7 +880,9 @@ async function quickAdd() {
       const f = found.find(x => x.num === num && !x.alt) || found.find(x => x.num === num);
       if (!f) { missing.push(num); continue; }
       if (!sid && S.items.some(it => it.src === S.docName && it.page === n && it.num === num)) { dup.push(num); continue; }
-      got.push(await cropToItem(n, f, num, f.numBox, f.label));
+      const it = await cropToItem(n, f, num, f.numBox, f.label);
+      attachType(it, n, f.col || 0, f.y, f.sec != null && f.sec >= 0 ? f.sec : null);
+      got.push(it);
     }
     const res = got.length ? await deliverItems(got) : null;
     busy(false);
@@ -820,6 +931,7 @@ async function addSelection() {
       if (f) s.numBox = {...f.numBox};
     }
     const it = await cropToItem(S.page, s, s.num, s.numBox, s.label);
+    { const fd = await detect(S.page); attachType(it, S.page, colAt(fd, s.x), s.y, null); }
     const sid = targetSid();
     const res = await deliverItems([it]);
     S.sel = null; busy(false); drawOverlay();
@@ -871,6 +983,9 @@ function renderList() {
     const img = document.createElement('img'); img.src = it.url; img.alt = (i + 1) + '번 문제 미리보기';
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.textContent = it.page + '쪽 ' + (it.label ? it.label + ' ' : '') + (it.num ? it.num + '번' : '직접 선택');
+    const ty = document.createElement('small'); ty.className = 'ty';
+    ty.textContent = it.type ? Types.label(it.type) : (it.typeDone ? '유형 모름' : '유형 읽는 중…');
+    meta.appendChild(ty);
     const sm = document.createElement('small'); sm.textContent = it.src; meta.appendChild(sm);
     const acts = document.createElement('div'); acts.className = 'acts';
     const mk = (txt, label, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.title = label; b.setAttribute('aria-label', label); b.disabled = !!dis; b.addEventListener('click', fn); return b; };
@@ -888,6 +1003,7 @@ function renderList() {
   $('save').disabled = S.items.length === 0;
   $('clearAll').disabled = S.items.length === 0;
   updateToStu();
+  try { Students.updateRec(); } catch (e) { /* 학생 관리 준비 전 */ }
 }
 function updateToStu() {
   const n = S.items.filter(it => it.checked).length;
@@ -1199,7 +1315,7 @@ if (!libsOk) toast('프로그램 구성 요소를 불러오지 못했습니다. 
 setTimeout(getDownloads, 0);
 
 /* 테스트용 (개발 확인에 사용) */
-window.__exam = {inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
+window.__exam = {Types: () => Types, inHeaderFrame: (...a) => inHeaderFrame(...a), estimateSkew: (c) => estimateSkew(c), findBoxes: (h) => findBoxes(h), inkProfile: (i) => inkProfile(i), lineCols: (...a) => lineCols(...a), dbg: () => detectRaw.dbg, OCR: () => OCR, findSplit: (...a) => findSplit(...a), makeChunks: (...a) => makeChunks(...a), readText: (...a) => readText(...a), getHi: (...a) => getHi(...a), S, detect, parseNums, safeFileName, openFile, trimRegion, Store: () => Store, Students: () => Students};
 
 /* =====================================================================
    그림 속 숫자 읽기 (간단한 숫자 OCR)
@@ -2160,6 +2276,17 @@ async function detectRaw(n, opts) {
   const bars = boxes.filter(b => b.kind === 'color' && b.w >= cols[colOf(b.x)].w * 0.45 && b.fill > 0.6);
   const badges = [];
   const heads = [];   // [유형] 같은 머리글 위치: 문제 영역을 여기서 끊음
+  const secs = [];    // 유형 제목 상자 (문제 유형 파악용): {col, x, y, x2, y2, right, text?, no?}
+  const secText = b => {
+    // 글자 정보가 있으면 같은 줄 오른쪽 글자를 제목으로
+    const line = items.filter(it => it.yb > b.y - 2 && it.top < b.y2 + 2 && it.x >= b.x - 2 && it.x < cols[colOf(b.x + 2)].x1).sort((a, c) => a.x - c.x);
+    return line.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+  };
+  const addSec = (b, extra) => {
+    const ci = colOf(b.x + 2);
+    if (secs.some(o => o.col === ci && Math.abs(o.y - b.y) < 6)) return;
+    secs.push({col: ci, x: b.x, y: b.y, x2: b.x2, y2: b.y2, right: cols[ci].x1 - 4, ...extra});
+  };
   for (const b of boxes) {
     if (b.y < H * 0.03 || b.y2 > H * 0.955) continue;
     const col = cols[colOf(b.x + 2)];
@@ -2175,9 +2302,9 @@ async function detectRaw(n, opts) {
     }
     // 글자 없는 검은 덩어리는 그림일 수 있음: 흰 숫자 구멍이 있는 상자 모양만 인정
     if (b.kind === 'dark' && !txt && !sparse && !(b.fill > 0.6 && b.fill < 0.93 && b.h >= 9 && b.h <= 30 && b.w <= 70)) continue;
-    if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); continue; }   // [유형], [개념] 같은 머리글 상자
+    if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); if (/유형|TYPE|Type/.test(txt)) addSec(b, {text: secText(b)}); continue; }   // [유형], [개념] 같은 머리글 상자
     // 글자 정보가 없어도: 납작한 테두리 상자 안의 작은 상자는 머리글
-    if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); continue; } }
+    if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); addSec(b, {}); continue; } }
     const cand = {src: 'badge', x: b.x, y: b.y, w: b.w, x2: b.x2, h: b.h, yb: b.y2, col: colOf(b.x + 2), num: null, label: '', strong: true, numBox: null};
     const m = /(\d{1,4})(?!.*\d)/.exec(txt);
     const fillHex = hex(b.rgb), ink = lum(b.rgb) < 165 ? '#ffffff' : '#111111';
@@ -2333,6 +2460,8 @@ async function detectRaw(n, opts) {
   if (!accepted.length) {
     const r = [];
     r.noText = noText;
+    secs.sort((a, b) => a.col - b.col || a.y - b.y);
+    r.secs = secs;
     return r;
   }
 
@@ -2386,7 +2515,11 @@ async function detectRaw(n, opts) {
 
   /* --- 문제 영역 만들기 --- */
   // 번호 순서에 안 맞아 빠진 칠한 상자(예: [유형] 09)도 머리글로 봄
-  for (const c of merged) if ((c.rightNum || c.src === 'badge') && !finals.includes(c)) heads.push({x: c.x, y: c.y});
+  for (const c of merged) if ((c.rightNum || c.src === 'badge') && !finals.includes(c)) {
+    heads.push({x: c.x, y: c.y});
+    // 상자 + 오른쪽 번호 모양(유형 09)은 유형 제목
+    if (c.rightNum && sparse) addSec({x: c.x, y: c.y, x2: c.x2, y2: c.yb}, {no: c.num});
+  }
   const result = [];
   for (let ci = 0; ci < cols.length; ci++) {
     const col = cols[ci];
@@ -2412,8 +2545,16 @@ async function detectRaw(n, opts) {
       result.push({col: ci, num: c.num, guess: !!c.guess, alt: !!c.alt, label: c.label || '', x: r.x, y: r.y, w: r.w, h: r.h, numBox: nb});
     }
   }
+  // 각 문제가 어느 유형 제목 아래 있는지 (읽는 순서: 왼쪽 단 위→아래, 오른쪽 단 위→아래)
+  secs.sort((a, b) => a.col - b.col || a.y - b.y);
+  for (const f of result) {
+    let si = -1;
+    secs.forEach((sc, i) => { if (sc.col < f.col || (sc.col === f.col && sc.y < f.y + 4)) si = i; });
+    f.sec = si;
+  }
   result.sort((a, b) => (a.num == null) - (b.num == null) || (a.num || 0) - (b.num || 0));
   result.noText = noText;
+  result.secs = secs;
   return result;
 }
 
@@ -2499,23 +2640,228 @@ function trimRegion(hi, x0, y0, x1, y1, isLast, textRight, cutGap) {
 }
 
 /* =====================================================================
+   문제 유형 파악 — 문제 위의 「유형 09 약수의 개수 구하기」 제목을 읽음
+   - 글자 정보가 있으면 그 글자를, 없으면 그림에서 읽음
+     (번호: 숫자 인식, 이름: Tesseract.js 한글 인식 — 이 기기 안에서만 처리)
+   - 잘못 읽은 이름은 고칠 수 있고, 고친 이름은 그 책 전체에 적용
+   ===================================================================== */
+const Types = (() => {
+  const cache = new Map();      // 'doc|page|idx' -> Promise<{no,name}>
+  let tess = null;              // Promise<worker|null>
+  let tessFailed = false;
+
+  /* ---------- 고친 이름 (이 브라우저에 저장, 학생 정보 아님) ---------- */
+  const FIX_KEY = 'exam-maker-type-names';
+  function fixes() { try { return JSON.parse(localStorage.getItem(FIX_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function setFix(key, name) {
+    const f = fixes();
+    if (name) f[key] = String(name).slice(0, 40); else delete f[key];
+    try { localStorage.setItem(FIX_KEY, JSON.stringify(f)); } catch (e) {}
+  }
+  // 같은 번호가 다른 단원에 또 나올 수 있어 이름 앞 세 글자도 붙임
+  function keyOf(book, no, name) {
+    const head = String(name || '').replace(/[^가-힣A-Za-z]/g, '').slice(0, 3);
+    return (book || '') + '#' + (no != null ? 'n' + no : '') + '#' + head;
+  }
+  function make(book, no, name) {
+    const key = keyOf(book, no, name);
+    const fixed = fixes()[key];
+    return {key, book: book || '', no: no != null ? no : null, name: fixed || name || ''};
+  }
+  function label(t) {
+    if (!t) return '';
+    const name = fixes()[t.key] || t.name;
+    return (t.no != null ? '유형 ' + String(t.no).padStart(2, '0') : '유형') + (name ? ' ' + name : '');
+  }
+
+  /* ---------- 한글 인식 불러오기 (처음 한 번) ---------- */
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src; s.async = true; s.onload = res; s.onerror = () => { s.remove(); rej(new Error('load')); };
+      document.head.appendChild(s);
+    });
+  }
+  function getTess() {
+    if (tess) return tess;
+    tess = (async () => {
+      // 1) 사이트에 같이 올려 둔 파일  2) 공개 CDN (사이트 파일이 없는 내려받은 파일·Claude 안)
+      const bases = ['ocr/', 'https://cdn.jsdelivr.net/npm/'];
+      for (const base of bases) {
+        try {
+          const local = base === 'ocr/';
+          if (!window.Tesseract) await loadScript(local ? base + 'tesseract.min.js' : base + 'tesseract.js@7.0.0/dist/tesseract.min.js');
+          const opt = local
+            ? {workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true}
+            : {workerPath: base + 'tesseract.js@7.0.0/dist/worker.min.js', corePath: base + 'tesseract.js-core@7.0.0/', langPath: base + '@tesseract.js-data/kor@1.0.0/4.0.0_best_int', gzip: true};
+          const w = await Promise.race([
+            window.Tesseract.createWorker('kor', 1, opt),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 60000)),
+          ]);
+          await w.setParameters({tessedit_pageseg_mode: '7', preserve_interword_spaces: '1'});
+          return w;
+        } catch (e) { /* 다음 방법 */ }
+      }
+      tessFailed = true;
+      return null;
+    })();
+    return tess;
+  }
+
+  /* ---------- 제목 글자 정리 ---------- */
+  function parse(txt, noHint) {
+    let t = String(txt || '').replace(/[|｜_~`'"“”‘’]/g, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(/^.*?유\s*형/, '');   // 「유형」 글자까지 읽혔으면 그 뒤부터
+    let no = noHint != null ? noHint : null;
+    const m = /^\D{0,3}?(\d{1,3})(?!\s*-\s*\d)/.exec(t);
+    if (m) { if (no == null) no = +m[1]; t = t.slice(m.index + m[0].length); }
+    // 오른쪽 「개념 01-3」 같은 참고 표시는 뺌
+    t = t.replace(/(개\s*[념녕별넘념]|개념|concept).*$/i, '').replace(/\d+\s*-\s*\d+.*$/, '');
+    // 한글·영문·숫자·기본 기호만 남김
+    t = t.replace(/[^가-힣A-Za-z0-9()+\-×÷=<>., ]/g, ' ').replace(/\s+/g, ' ').trim();
+    // 앞뒤의 한 글자짜리 찌꺼기 제거
+    t = t.replace(/^[A-Za-z0-9.,\- ]{1,2}\s+/, '').replace(/\s+[A-Za-z0-9.,\- ]{1,2}$/, '').trim();
+    return {no, name: t.slice(0, 40)};
+  }
+
+  /* ---------- 그림에서 제목 읽기 ---------- */
+  async function ocrSec(n, sec) {
+    const hi = await getHi(n);
+    const k = hi.scale;
+    const x0 = sec.x2 + 1, x1 = Math.max(x0 + 40, sec.right);
+    const y0 = sec.y - 3, y1 = sec.y2 + 3;
+    // 번호: 숫자 인식으로 (빠르고 정확)
+    let no = sec.no != null ? sec.no : null;
+    if (no == null) {
+      try {
+        const r = OCR.readNumber(hi.canvas, x0 * k, y0 * k, Math.min(40, x1 - x0) * k, (y1 - y0) * k, 'auto', {minHr: 0.65, maxDigits: 3, colorCut: true, prefixLim: OCR_OK, minPrefix: 1, gapCut: true});
+        if (r && r.num && r.score < 0.12) no = r.num;
+      } catch (e) {}
+    }
+    // 이름: 한글 인식 (없으면 번호만)
+    const w = await getTess();
+    if (!w) return {no, name: ''};
+    const S2 = Math.max(1, 40 / ((y1 - y0) * k));
+    const c = document.createElement('canvas');
+    c.width = Math.round((x1 - x0) * k * S2) + 20; c.height = Math.round((y1 - y0) * k * S2) + 20;
+    const x = c.getContext('2d', {willReadFrequently: true});
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(hi.canvas, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, 10, 10, c.width - 20, c.height - 20);
+    // 흑백으로 (글자 진하기 기준, 영역에 맞춘 문턱값)
+    const d = x.getImageData(0, 0, c.width, c.height), a = d.data, L = new Uint8Array(c.width * c.height), hist = new Uint32Array(256);
+    for (let i = 0; i < L.length; i++) { L[i] = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); hist[L[i]]++; }
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let wB = 0, sB = 0, best = 0, th = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue; const wF = L.length - wB; if (!wF) break;
+      sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, bt = wB * wF * (mB - mF) * (mB - mF);
+      if (bt > best) { best = bt; th = t; }
+    }
+    for (let i = 0; i < L.length; i++) { const v = L[i] <= th ? 0 : 255; a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v; }
+    // 제목 뒤 큰 빈칸(그 뒤 「개념 01-3」 같은 표시) 에서 자름
+    {
+      const W = c.width, Hh = c.height, colInk = new Uint16Array(W);
+      for (let yy = 0; yy < Hh; yy++) for (let xx = 0; xx < W; xx++) if (!a[(yy * W + xx) * 4]) colInk[xx]++;
+      const gapNeed = Math.round((c.height - 20) * 1.3);
+      let seen = -1, blank = 0, cut = W;
+      for (let xx = 0; xx < W; xx++) {
+        if (colInk[xx]) { if (seen < 0) seen = xx; if (blank >= gapNeed && xx - blank - seen > gapNeed * 2) { cut = xx - blank + Math.round(blank / 2); break; } blank = 0; }
+        else if (seen >= 0) blank++;
+      }
+      if (cut < W) { x.fillStyle = '#fff'; x.fillRect(cut, 0, W - cut, Hh); d.data.set(x.getImageData(0, 0, W, Hh).data); for (let yy = 0; yy < Hh; yy++) for (let xx = cut; xx < W; xx++) { const o = (yy * W + xx) * 4; a[o] = a[o + 1] = a[o + 2] = 255; } }
+    }
+    x.putImageData(d, 0, 0);
+    try {
+      const out = await w.recognize(c, {}, {blocks: true, text: true});
+      let text = out.data.text;
+      // 낱말 위치로 정리: 글자가 작아지거나(「개념」 표시) 큰 빈칸 뒤는 제목이 아님
+      const words = [];
+      for (const b of out.data.blocks || []) for (const pa of b.paragraphs || []) for (const ln of pa.lines || []) for (const wd of ln.words || []) words.push(wd);
+      if (words.length) {
+        const hs = words.map(wd => wd.bbox.y1 - wd.bbox.y0).filter(h => h > 4).sort((p, q) => p - q);
+        const big = hs.length ? hs[Math.floor(hs.length * 0.5)] : 20;
+        const keep = [];
+        for (const wd of words) {
+          const h = wd.bbox.y1 - wd.bbox.y0, t = (wd.text || '').trim();
+          if (!t) continue;
+          const prev = keep[keep.length - 1];
+          const hangul = /[가-힣]/.test(t);
+          if (keep.some(k => /[가-힣]/.test(k.text))) {
+            if (prev && wd.bbox.x0 - prev.bbox.x1 > big * 1.4) break;
+            if (h < big * 0.66 && !/^[()]/.test(t)) break;
+            if (/\d\s*-\s*\d|^\d{2,}$/.test(t)) break;
+            if (!hangul && /^[^A-Za-z]{1,3}$/.test(t)) break;
+          }
+          keep.push(wd);
+        }
+        // 낱말 사이가 좁으면 붙여 씀 (한 글자씩 나뉘어 읽히는 경우)
+        if (keep.length) text = keep.map((k, i) => (i && k.bbox.x0 - keep[i - 1].bbox.x1 > big * 0.3 ? ' ' : '') + k.text.trim()).join('');
+      }
+      const p = parse(text, no);
+      return {no: p.no, name: p.name};
+    } catch (e) { return {no, name: ''}; }
+  }
+
+  function readSec(n, found, idx) {
+    const key = S.docName + '|' + n + '|' + idx;
+    if (cache.has(key)) return cache.get(key);
+    const sec = found.secs[idx];
+    const p = (async () => {
+      if (sec.text) { const r = parse(sec.text, sec.no); if (r.name || r.no != null) return r; }
+      return ocrSec(n, sec);
+    })().catch(() => ({no: null, name: ''}));
+    cache.set(key, p);
+    return p;
+  }
+
+  // 쪽 n의 (col, y) 위치에 있는 문제의 유형. 이 쪽에 제목이 없으면 앞쪽(최대 4쪽)에서 찾음
+  async function resolveAt(n, col, y, sec) {
+    if (!S.pdf) return null;
+    const book = S.docName;
+    let found = await detect(n);
+    let idx = sec;
+    if (idx == null) {
+      idx = -1;
+      (found.secs || []).forEach((sc, i) => { if (sc.col < col || (sc.col === col && sc.y < y + 4)) idx = i; });
+    }
+    let page = n;
+    for (let back = 1; idx < 0 && back <= 4 && page > 1; back++) {
+      page = n - back;
+      found = await detect(page);
+      const ss = found.secs || [];
+      if (ss.length) idx = ss.length - 1;
+    }
+    if (idx < 0 || !found.secs || !found.secs[idx]) return null;
+    const r = await readSec(page, found, idx);
+    if (r.no == null && !r.name) return null;
+    return make(book, r.no, r.name);
+  }
+
+  function reset() { cache.clear(); }
+  function nameOf(t) { return t ? (fixes()[t.key] || t.name || '') : ''; }
+  return {resolveAt, label, nameOf, make, setFix, fixes, keyOf, reset, parse, get ocrAvailable() { return !tessFailed; }};
+})();
+
+/* =====================================================================
    학생 자료 저장소 — 이 기기의 이 브라우저(IndexedDB)에만 저장
    인터넷으로 보내지 않습니다. 쓸 수 없는 환경이면 메모리에만 둡니다.
    ===================================================================== */
 const Store = (() => {
-  const STORES = ['students', 'logs', 'wrongs'];
-  const mem = {students: new Map(), logs: new Map(), wrongs: new Map()};
+  // wrongs: 학생이 푼 문제(그림·채점 기록), prints: 학생에게 준 프린트
+  const STORES = ['students', 'logs', 'wrongs', 'prints'];
+  const mem = {students: new Map(), logs: new Map(), wrongs: new Map(), prints: new Map()};
   let db = null, mode = 'memory';
 
   function openDb() {
     return new Promise((res, rej) => {
       let r;
-      try { r = indexedDB.open('exam-maker-students', 1); } catch (e) { rej(e); return; }
+      try { r = indexedDB.open('exam-maker-students', 2); } catch (e) { rej(e); return; }
       const t = setTimeout(() => rej(new Error('timeout')), 6000);
       r.onupgradeneeded = () => {
         const d = r.result;
         if (!d.objectStoreNames.contains('students')) d.createObjectStore('students', {keyPath: 'id'});
-        for (const s of ['logs', 'wrongs']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, {keyPath: 'id'}).createIndex('sid', 'sid');
+        for (const s of ['logs', 'wrongs', 'prints']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, {keyPath: 'id'}).createIndex('sid', 'sid');
       };
       r.onsuccess = () => { clearTimeout(t); res(r.result); };
       r.onerror = () => { clearTimeout(t); rej(r.error); };
@@ -2563,11 +2909,12 @@ const Store = (() => {
     await run(store, os => os.delete(id));
   }
   // 학생과 그 학생의 기록·오답을 한 번에 삭제
-  async function delStudent(sid, logIds, wrongIds) {
+  async function delStudent(sid, logIds, wrongIds, printIds = []) {
     if (!db) {
       mem.students.delete(sid);
       logIds.forEach(id => mem.logs.delete(id));
       wrongIds.forEach(id => mem.wrongs.delete(id));
+      printIds.forEach(id => mem.prints.delete(id));
       return;
     }
     await new Promise((res, rej) => {
@@ -2575,6 +2922,7 @@ const Store = (() => {
       tx.objectStore('students').delete(sid);
       logIds.forEach(id => tx.objectStore('logs').delete(id));
       wrongIds.forEach(id => tx.objectStore('wrongs').delete(id));
+      printIds.forEach(id => tx.objectStore('prints').delete(id));
       tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort'));
     });
   }
@@ -2591,24 +2939,41 @@ function todayStr() {
 }
 
 /* =====================================================================
-   학생 관리 — 학생 메모, 숙제·기록, 오답 문제, 오답 프린트
+   학생 관리 — 메모, 숙제·진도 기록, 프린트 채점, 오답·오오답 프린트,
+   약한 유형 정리, 문제 보관함
    모든 자료는 Store(이 브라우저 안)에만 저장됩니다.
    ===================================================================== */
-const KINDS = ['숙제', '메모', '상담', '시험', '기타', '오답'];
+const KINDS = ['숙제', '진도', '메모', '상담', '시험', '기타', '오답'];
+
+// 0: 프린트, 1: 오답, 2: 오오답, 3: 오오오답 …
+function roundName(r) {
+  if (!r) return '프린트';
+  if (r <= 4) return '오'.repeat(r) + '답';
+  return '오답 ' + r + '차';
+}
 
 const Students = (() => {
-  const C = {students: new Map(), logs: new Map(), wrongs: new Map()};
+  // wrongs = 학생이 푼 문제 (이름은 예전 저장소와 맞추려고 그대로 둠)
+  const C = {students: new Map(), logs: new Map(), wrongs: new Map(), prints: new Map()};
   let cur = null;
   const picked = new Set();
-  let thumbs = [];
+  const urls = {box: [], pp: []};
 
   /* ---------- 공용 ---------- */
   function get(id) { return C.students.get(id) || null; }
   function count() { return C.students.size; }
   function sorted() { return [...C.students.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko')); }
   function logsOf(sid) { return [...C.logs.values()].filter(l => l.sid === sid); }
-  function wrongsOf(sid) { return [...C.wrongs.values()].filter(w => w.sid === sid); }
+  function probsOf(sid) { return [...C.wrongs.values()].filter(w => w.sid === sid); }
+  function printsOf(sid) { return [...C.prints.values()].filter(p => p.sid === sid); }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function button(txt, cls, fn, title) { const b = el('button', 'btn sm' + (cls ? ' ' + cls : ''), txt); b.type = 'button'; if (title) { b.title = title; b.setAttribute('aria-label', title); } b.addEventListener('click', fn); return b; }
+  function thumb(kind, blob, alt) {
+    const img = document.createElement('img'); img.alt = alt || '';
+    try { if (blob) { const u = URL.createObjectURL(blob); urls[kind].push(u); img.src = u; } } catch (e) {}
+    return img;
+  }
+  function freeUrls(kind) { urls[kind].forEach(u => URL.revokeObjectURL(u)); urls[kind] = []; }
   // 한 번 더 눌러야 실행되는 버튼 (실수 방지)
   function armed(btn, label, fn) {
     if (btn.dataset.armed === '1') {
@@ -2620,17 +2985,36 @@ const Students = (() => {
   }
   async function save(store, obj) {
     try { await Store.put(store, obj); C[store].set(obj.id, obj); return true; }
-    catch (e) { toast('저장하지 못했습니다. 저장 공간이 부족할 수 있습니다. 백업을 내보내고 필요 없는 오답을 지워 주세요.', true); return false; }
+    catch (e) { toast('저장하지 못했습니다. 저장 공간이 부족할 수 있습니다. 백업을 내보내고 필요 없는 문제를 지워 주세요.', true); return false; }
   }
   async function touch(sid) {
     const s = get(sid); if (!s) return;
     await save('students', {...s, updated: todayStr()});
   }
+  const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+
+  /* ---------- 문제 상태 ---------- */
+  function attemptsOf(p) { return Array.isArray(p.attempts) ? p.attempts : []; }
+  // 지금 틀린 상태인지: 마지막 채점이 틀림, 또는 오답으로 바로 저장한 문제
+  function isWrong(p) {
+    if (p.solved) return false;
+    const at = attemptsOf(p);
+    if (at.length) return !at[at.length - 1].ok;
+    return p.origin !== 'print';
+  }
+  // 정답률 계산용 (예전에 오답으로 저장한 문제는 틀린 횟수만큼 틀림으로 셈)
+  function tally(p) {
+    const at = attemptsOf(p);
+    if (at.length) return {ok: at.filter(a => a.ok).length, n: at.length};
+    if (p.origin !== 'print') { const c = Math.max(1, p.count || 1); return {ok: 0, n: c}; }
+    return {ok: 0, n: 0};
+  }
+  function probLabel(p) { return (p.page ? p.page + '쪽 ' : '') + (p.label ? p.label + ' ' : '') + (p.num ? p.num + '번' : '직접 선택'); }
 
   /* ---------- 시작 ---------- */
   async function init() {
     const mode = await Store.init();
-    for (const k of ['students', 'logs', 'wrongs']) {
+    for (const k of ['students', 'logs', 'wrongs', 'prints']) {
       try { for (const o of await Store.all(k)) if (o && typeof o.id === 'string' && o.id !== '__probe') C[k].set(o.id, o); } catch (e) {}
     }
     const st = $('stuStatus');
@@ -2639,21 +3023,21 @@ const Students = (() => {
       st.textContent = '학생 정보는 이 기기의 이 브라우저 안에만 자동 저장됩니다. 인터넷으로 보내지 않으므로, 이 프로그램 링크를 다른 사람과 공유해도 그 사람에게는 보이지 않습니다. 브라우저 기록(사이트 데이터)을 지우면 함께 지워지니 가끔 백업을 내보내 두세요.';
     } else {
       st.className = 'note warn';
-      st.textContent = '이 화면에서는 브라우저 저장소를 쓸 수 없어, 창을 닫으면 학생 기록이 사라집니다. 작업 후 꼭 「백업 내보내기」로 저장하고, 다음에 「백업 불러오기」로 여세요. 내 컴퓨터용 프로그램 파일을 크롬이나 엣지로 열면 자동 저장됩니다.';
+      st.textContent = '이 화면에서는 브라우저 저장소를 쓸 수 없어, 창을 닫으면 학생 기록이 사라집니다. 작업 후 꼭 「백업 내보내기」로 저장하고, 다음에 「백업 불러오기」로 여세요.';
     }
     $('lgDate').value = todayStr();
     renderList(); refreshSelects(); renderDetail();
   }
 
   function refreshSelects() {
-    for (const sel of [$('target'), $('listTarget')]) {
+    for (const sel of [$('target'), $('listTarget'), $('recStu')]) {
       const keep = sel.value;
       const opts = sel.id === 'target' ? [['', '시험지']] : [];
-      for (const s of sorted()) opts.push([s.id, (sel.id === 'target' ? '학생 오답 노트: ' : '') + s.name + (s.info ? ' (' + s.info + ')' : '')]);
+      for (const s of sorted()) opts.push([s.id, (sel.id === 'target' ? '학생 오답: ' : '') + s.name + (s.info ? ' (' + s.info + ')' : '')]);
       sel.replaceChildren(...opts.map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }));
       sel.value = opts.some(o => o[0] === keep) ? keep : (opts[0] ? opts[0][0] : '');
     }
-    updateTargetUi(); updateToStu();
+    updateTargetUi(); updateToStu(); updateRec();
   }
 
   /* ---------- 학생 목록 ---------- */
@@ -2665,9 +3049,10 @@ const Students = (() => {
       const li = el('li'), b = el('button');
       b.type = 'button';
       b.setAttribute('aria-current', s.id === cur ? 'true' : 'false');
-      const wr = wrongsOf(s.id).filter(w => !w.solved).length;
+      const wr = probsOf(s.id).filter(isWrong).length;
       const hw = logsOf(s.id).filter(l => l.kind === '숙제' && !l.done).length;
-      b.append(el('strong', '', s.name), el('small', '', [s.info, '오답 ' + wr, '안 한 숙제 ' + hw].filter(Boolean).join(' · ')));
+      const ungraded = printsOf(s.id).filter(p => !p.graded).length;
+      b.append(el('strong', '', s.name), el('small', '', [s.info, '틀린 문제 ' + wr, '안 한 숙제 ' + hw, ungraded ? '채점 전 ' + ungraded : ''].filter(Boolean).join(' · ')));
       b.addEventListener('click', () => select(s.id));
       li.appendChild(b); return li;
     }));
@@ -2689,7 +3074,7 @@ const Students = (() => {
   }
 
   function select(id) {
-    cur = id; picked.clear();
+    cur = id; picked.clear(); closePanel();
     renderList(); renderDetail();
   }
 
@@ -2702,8 +3087,9 @@ const Students = (() => {
     if (document.activeElement !== $('sdInfo')) $('sdInfo').value = s.info || '';
     if (document.activeElement !== $('sdMemo')) $('sdMemo').value = s.memo || '';
     $('sdMemoState').textContent = '';
-    renderLogs(); renderWrongs();
+    renderSummary(); renderProgress(); renderTypes(); renderPrints(); renderLogs(); renderBox();
   }
+  function renderAll() { renderList(); if (cur) { renderSummary(); renderProgress(); renderTypes(); renderPrints(); renderBox(); } }
 
   let memoTimer = 0;
   function onEdit(e) {
@@ -2724,12 +3110,336 @@ const Students = (() => {
 
   async function deleteStudent() {
     const s = get(cur); if (!s) return;
-    const logs = logsOf(s.id).map(l => l.id), wr = wrongsOf(s.id).map(w => w.id);
-    try { await Store.delStudent(s.id, logs, wr); }
+    const logs = logsOf(s.id).map(l => l.id), wr = probsOf(s.id).map(w => w.id), pr = printsOf(s.id).map(p => p.id);
+    try { await Store.delStudent(s.id, logs, wr, pr); }
     catch (e) { toast('삭제하지 못했습니다.', true); return; }
-    C.students.delete(s.id); logs.forEach(id => C.logs.delete(id)); wr.forEach(id => C.wrongs.delete(id));
-    cur = null; renderList(); refreshSelects(); renderDetail();
-    toast(s.name + ' 학생과 기록을 삭제했습니다.');
+    C.students.delete(s.id); logs.forEach(id => C.logs.delete(id)); wr.forEach(id => C.wrongs.delete(id)); pr.forEach(id => C.prints.delete(id));
+    cur = null; closePanel(); renderList(); refreshSelects(); renderDetail();
+    toast(s.name + ' 학생과 모든 기록을 삭제했습니다.');
+  }
+
+  /* ---------- 학습 현황·진도 ---------- */
+  function renderSummary() {
+    const probs = probsOf(cur);
+    let ok = 0, n = 0;
+    for (const p of probs) { const t = tally(p); ok += t.ok; n += t.n; }
+    const prints = printsOf(cur);
+    const cells = [
+      [n ? pct(ok, n) + '%' : '—', '정답률 (채점 ' + n + '문제)'],
+      [String(prints.length), '프린트 (채점 전 ' + prints.filter(p => !p.graded).length + ')'],
+      [String(probs.filter(isWrong).length), '지금 틀린 문제'],
+      [String(probs.filter(p => p.weak && !p.solved).length), '약점 문제'],
+      [String(logsOf(cur).filter(l => l.kind === '숙제' && !l.done).length), '안 한 숙제'],
+    ];
+    $('stSum').replaceChildren(...cells.map(([b, s]) => { const d = el('div'); d.append(el('b', '', b), el('small', '', s)); return d; }));
+  }
+
+  function renderProgress() {
+    const out = [];
+    // 직접 적은 진도 (가장 최근)
+    const pl = logsOf(cur).filter(l => l.kind === '진도').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0))[0];
+    if (pl) { const li = el('li', '', '직접 기록: ' + pl.text); li.appendChild(el('small', '', pl.date)); out.push(li); }
+    // 처음 푼 프린트(오답 아님)에서 책마다 가장 뒤쪽 문제
+    const books = new Map();
+    for (const pr of printsOf(cur).filter(p => !p.round)) {
+      for (const pid of pr.pids || []) {
+        const p = C.wrongs.get(pid); if (!p || !p.src) continue;
+        const b = books.get(p.src) || {last: null, date: '', n: 0};
+        b.n++;
+        if (!b.last || p.page > b.last.page || (p.page === b.last.page && (p.num || 0) > (b.last.num || 0))) b.last = p;
+        if ((pr.date || '') > b.date) b.date = pr.date || '';
+        books.set(p.src, b);
+      }
+    }
+    for (const [src, b] of [...books.entries()].sort((x, y) => y[1].date.localeCompare(x[1].date))) {
+      const p = b.last;
+      const li = el('li', '', src.replace(/\.pdf$/i, '') + ' · ' + p.page + '쪽' + (p.num ? ' ' + p.num + '번' : '') + '까지' + (p.type ? ' · ' + Types.label(p.type) : ''));
+      li.appendChild(el('small', '', '마지막 프린트 ' + (b.date || '—') + ' · 이 책에서 푼 문제 ' + b.n + '개'));
+      out.push(li);
+    }
+    $('prgList').replaceChildren(...out);
+    $('prgNone').hidden = out.length > 0;
+  }
+
+  /* ---------- 약한 유형 ---------- */
+  function typeGroups(sid) {
+    const g = new Map();
+    for (const p of probsOf(sid)) {
+      const key = p.type && p.type.key ? p.type.key : '__none';
+      const o = g.get(key) || {key, type: p.type && p.type.key ? p.type : null, ok: 0, n: 0, weak: 0, wrong: 0, probs: []};
+      const t = tally(p);
+      o.ok += t.ok; o.n += t.n; o.probs.push(p);
+      if (p.weak && !p.solved) o.weak++;
+      if (isWrong(p)) o.wrong++;
+      g.set(key, o);
+    }
+    return [...g.values()].filter(o => o.n > 0 || o.weak > 0)
+      .sort((a, b) => (a.key === '__none') - (b.key === '__none') || (a.n ? a.ok / a.n : 1) - (b.n ? b.ok / b.n : 1) || b.weak - a.weak || b.n - a.n);
+  }
+  function renderTypes() {
+    const groups = typeGroups(cur);
+    $('tyNone').hidden = groups.length > 0;
+    $('tyList').replaceChildren(...groups.map(o => {
+      const acc = o.n ? o.ok / o.n : 1;
+      const row = el('div', 'ty' + (o.n && acc < 0.5 ? ' bad' : o.n && acc < 0.75 ? ' weak' : ''));
+      const nm = el('div', 'nm');
+      const title = o.type ? Types.label(o.type) : '유형 모름';
+      nm.append(document.createTextNode(title));
+      nm.appendChild(el('small', '', [o.type && o.type.book ? o.type.book.replace(/\.pdf$/i, '') : '', '문제 ' + o.probs.length + '개', o.wrong ? '틀린 문제 ' + o.wrong : '', o.weak ? '약점 ' + o.weak : ''].filter(Boolean).join(' · ')));
+      const barBox = el('div');
+      const bar = el('div', 'bar'); const fill = el('i'); fill.style.width = Math.round(acc * 100) + '%'; bar.appendChild(fill);
+      barBox.append(bar, el('div', 'pc', o.n ? '정답률 ' + Math.round(acc * 100) + '% (' + o.ok + '/' + o.n + ')' : '채점 전'));
+      const acts = el('div', 'acts');
+      const targets = o.probs.filter(p => isWrong(p) || (p.weak && !p.solved));
+      const pb = button('프린트', '', () => printFromProbs(targets.map(p => p.id), 1, (get(cur) || {}).name + ' ' + (Types.nameOf(o.type) || title) + ' 오답', null, pb), '이 유형의 틀린·약점 문제로 오답 프린트');
+      pb.disabled = !targets.length;
+      acts.appendChild(pb);
+      if (o.type) acts.appendChild(button('✎', '', () => editTypeName(nm, o.type), '유형 이름 고치기'));
+      row.append(nm, barBox, acts);
+      return row;
+    }));
+  }
+  function editTypeName(nm, type) {
+    const inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 40;
+    inp.value = Types.nameOf(type); inp.setAttribute('aria-label', '유형 이름');
+    const small = nm.querySelector('small');
+    nm.replaceChildren(inp); if (small) nm.appendChild(small);
+    inp.focus(); inp.select();
+    let done = false;
+    const finish = ok => {
+      if (done) return; done = true;
+      if (ok) { Types.setFix(type.key, inp.value.trim()); toast('유형 이름을 고쳤습니다. 이 책의 같은 유형에 모두 적용됩니다.'); }
+      renderAll();
+    };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+    inp.addEventListener('blur', () => finish(true));
+  }
+
+  /* ---------- 프린트 기록 ---------- */
+  // 시험지 문제 하나를 학생 문제로 (같은 문제는 하나로 합침)
+  async function ensureProb(sid, it, origin) {
+    let ex = null;
+    if (it.pid && C.wrongs.get(it.pid) && C.wrongs.get(it.pid).sid === sid) ex = C.wrongs.get(it.pid);
+    if (!ex && it.num != null) ex = probsOf(sid).find(w => w.src === it.src && w.page === it.page && w.num === it.num) || null;
+    if (ex) {
+      if (!ex.type && it.type) { const o = {...ex, type: it.type}; if (await save('wrongs', o)) ex = o; }
+      return ex;
+    }
+    const w = {id: newId(), sid, src: it.src, page: it.page, num: it.num, label: it.label || '', w: it.w, h: it.h,
+      numBox: it.numBox || null, blob: it.blob, type: it.type || null, origin, attempts: [], weak: false,
+      created: todayStr(), last: todayStr(), count: 0, solved: false};
+    return (await save('wrongs', w)) ? w : null;
+  }
+
+  async function recordPrint(sid, items, title, round, parent) {
+    const pids = [];
+    for (const it of items) { const p = await ensureProb(sid, it, 'print'); if (p) pids.push(p.id); }
+    if (!pids.length) return null;
+    const pr = {id: newId(), sid, title: String(title || '프린트').slice(0, 60), date: todayStr(), round: round || 0, parent: parent || null,
+      pids, graded: false, wrong: [], weakSet: [], created: Date.now()};
+    if (!await save('prints', pr)) return null;
+    await touch(sid);
+    return pr;
+  }
+
+  // 「프린트 만들기」의 지금 시험지를 학생 기록에 저장
+  async function recordSheet(sid) {
+    const s = get(sid);
+    if (!s || !S.items.length) return;
+    const sig = S.items.map(it => it.id).join(',');
+    if (S.origin && S.origin.sid === sid && S.origin.sig === sig && C.prints.has(S.origin.pid)) {
+      toast('이 프린트는 이미 ' + s.name + ' 학생 기록에 있습니다.'); return;
+    }
+    busy(true, '유형을 확인하고 저장하는 중…');
+    try {
+      await typeQueue;   // 유형 읽기가 끝날 때까지
+      const pr = await recordPrint(sid, S.items, $('title').value.trim() || '프린트', 0, null);
+      busy(false);
+      if (!pr) return;
+      if (pr.pids.length === S.items.length) S.items.forEach((it, i) => { it.pid = pr.pids[i]; });
+      S.origin = {sid, pid: pr.id, sig};
+      updateRec();
+      if (cur === sid) renderAll(); else renderList();
+      toast(s.name + ' 학생 기록에 프린트(' + pr.pids.length + '문제)를 저장했습니다. 수업 후 「학생 관리」에서 채점하세요.');
+    } catch (e) { busy(false); toast('저장하지 못했습니다.', true); }
+  }
+  function updateRec() {
+    const show = Students.count() > 0 && S.items.length > 0;
+    $('recCard').hidden = !show;
+    if (!show) return;
+    const sid = $('recStu').value;
+    const sig = S.items.map(it => it.id).join(',');
+    const same = S.origin && S.origin.sig === sig && C.prints.has(S.origin.pid);
+    const o = same ? C.prints.get(S.origin.pid) : null;
+    $('recInfo').textContent = o ? '지금 시험지는 ' + ((get(o.sid) || {}).name || '') + ' 학생의 「' + roundName(o.round) + ': ' + o.title + '」 기록입니다.' : '';
+    $('recSave').disabled = !sid || (same && S.origin.sid === sid);
+  }
+
+  // 학생 문제들로 시험지를 채움 (프린트 만들기 탭으로 이동)
+  async function loadToMaker(pr, force) {
+    const s = get(pr.sid);
+    const probs = (pr.pids || []).map(id => C.wrongs.get(id)).filter(p => p && p.blob);
+    if (!probs.length) { toast('이 프린트의 문제 그림을 찾을 수 없습니다.', true); return false; }
+    if (probs.length > MAX_ITEMS) { toast('한 번에 최대 ' + MAX_ITEMS + '문제까지 출력할 수 있습니다.', true); return false; }
+    busy(true, '프린트를 준비하는 중…');
+    try {
+      const items = probs.map(w => ({id: ++S.seq, src: w.src, page: w.page, num: w.num, label: w.label || '', w: w.w, h: w.h,
+        blob: w.blob, url: URL.createObjectURL(w.blob), numBox: w.numBox ? {...w.numBox} : null, type: w.type || null, typeDone: true, pid: w.id}));
+      const title = (pr.round ? (s ? s.name + ' ' : '') + roundName(pr.round) + ' 프린트' : pr.title);
+      await replaceItems(items, title, safeFileName((s ? s.name + '_' : '') + (pr.round ? roundName(pr.round) : pr.title) + '_' + pr.date).replace(/\.pdf$/, ''));
+      S.origin = {sid: pr.sid, pid: pr.id, sig: S.items.map(it => it.id).join(',')};
+      if ($('recStu').querySelector('option[value="' + pr.sid + '"]')) $('recStu').value = pr.sid;
+      updateRec();
+      busy(false);
+      showTab('maker');
+      return true;
+    } catch (e) { busy(false); toast('문제 그림을 불러오지 못했습니다. 일부 그림이 손상되었을 수 있습니다.', true); return false; }
+  }
+
+  // 고른 문제로 새 오답 프린트 (round 차수)
+  // btn: 누른 버튼. 시험지에 학생 기록이 아닌 문제가 담겨 있으면 한 번 더 눌러야 비우고 만듦
+  async function printFromProbs(pids, round, title, parent, btn) {
+    if (!cur || !pids.length) return false;
+    const sig = S.items.map(it => it.id).join(',');
+    const fromStudent = S.origin && S.origin.sig === sig;
+    if (btn && S.items.length && !fromStudent) {
+      armed(btn, '지금 시험지의 ' + S.items.length + '문제를 비우고 만들까요? 한 번 더', () => printFromProbs(pids, round, title, parent, null));
+      return false;
+    }
+    const s = get(cur);
+    const items = pids.map(id => C.wrongs.get(id)).filter(Boolean);
+    const pr = await recordPrint(cur, items.map(p => ({...p, pid: p.id})), title || (s.name + ' ' + roundName(round)), round, parent || null);
+    if (!pr) return false;
+    if (panel) closePanel();
+    renderAll();
+    if (await loadToMaker(pr)) { toast(s.name + ' ' + roundName(round) + ' 프린트(' + pr.pids.length + '문제)를 만들어 학생 기록에도 남겼습니다. 확인 후 「PDF로 저장」을 누르세요.'); return true; }
+    return false;
+  }
+
+  function renderPrints() {
+    const list = printsOf(cur).sort((a, b) => (b.created || 0) - (a.created || 0));
+    $('prCount').textContent = list.length ? '(' + list.length + '개)' : '';
+    $('prNone').hidden = list.length > 0;
+    $('prList').replaceChildren(...list.map(pr => {
+      const li = el('li');
+      const t = el('div', 't');
+      const rd = el('span', 'rd r' + Math.min(3, pr.round || 0), roundName(pr.round));
+      t.append(rd, document.createTextNode(pr.title));
+      const sc = pr.graded ? (pr.score ? pr.score.ok + '/' + pr.score.n + ' (' + pct(pr.score.ok, pr.score.n) + '%)' : '') : '채점 전';
+      const par = pr.parent && C.prints.get(pr.parent);
+      t.appendChild(el('small', '', [pr.date, (pr.pids || []).length + '문제', sc, par ? '← ' + roundName(par.round) + ' ' + par.date : ''].filter(Boolean).join(' · ')));
+      const acts = el('div', 'acts');
+      acts.appendChild(button(pr.graded ? '다시 채점' : '채점', pr.graded ? '' : 'primary', () => openPanel('grade', pr.id)));
+      acts.appendChild(button('출력', '', () => loadToMaker(pr).then(ok => ok && toast('프린트를 시험지에 불러왔습니다. 「PDF로 저장」을 누르세요.')), '이 프린트를 다시 출력'));
+      if (pr.graded && (pr.wrong || []).length) acts.appendChild(button('틀린 문제로 ' + roundName((pr.round || 0) + 1), '', () => openPanel('pick', pr.id)));
+      const del = button('삭제', 'danger', () => armed(del, '정말 삭제', () => deletePrint(pr.id)), '프린트 기록 삭제');
+      acts.appendChild(del);
+      li.append(t, acts);
+      return li;
+    }));
+  }
+  async function deletePrint(id) {
+    const pr = C.prints.get(id); if (!pr) return;
+    // 이 프린트의 채점 기록도 뺌 (문제 자체는 보관함에 남김)
+    for (const pid of pr.pids || []) {
+      const p = C.wrongs.get(pid); if (!p) continue;
+      const at = attemptsOf(p).filter(a => a.pid !== id);
+      if (at.length !== attemptsOf(p).length) await save('wrongs', {...p, attempts: at});
+    }
+    try { await Store.del('prints', id); C.prints.delete(id); } catch (e) { toast('삭제하지 못했습니다.', true); return; }
+    if (panel && panel.pid === id) closePanel();
+    renderAll();
+    toast('프린트 기록을 삭제했습니다.');
+  }
+
+  /* ---------- 채점 / 다음 차수 고르기 패널 ---------- */
+  let panel = null;   // {mode, pid, wrong:Set, weak:Set, pick:Set}
+  function closePanel() { panel = null; $('pp').hidden = true; freeUrls('pp'); }
+  function openPanel(mode, pid) {
+    const pr = C.prints.get(pid); if (!pr) return;
+    const wrong = new Set(pr.wrong || []);
+    const weak = new Set(pr.graded ? (pr.weakSet || []) : []);
+    panel = {mode, pid, wrong, weak, pick: new Set(mode === 'pick' ? wrong : [])};
+    renderPanel();
+    $('pp').hidden = false;
+    $('pp').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
+  function renderPanel() {
+    if (!panel) return;
+    const pr = C.prints.get(panel.pid); if (!pr) { closePanel(); return; }
+    const grade = panel.mode === 'grade';
+    const weakable = (pr.round || 0) >= 2;
+    $('ppTitle').textContent = (grade ? '채점: ' : roundName((pr.round || 0) + 1) + ' 만들기: ') + roundName(pr.round) + ' · ' + pr.title;
+    $('ppHint').textContent = grade
+      ? '틀린 문제를 누르세요 (다시 누르면 취소).' + (weakable ? ' ' + roundName(pr.round) + '에서도 틀린 문제는 약점으로 표시됩니다 (체크를 빼면 약점 제외).' : '')
+      : '다음 프린트에 넣을 문제를 고르세요. 틀린 문제가 미리 골라져 있습니다.';
+    $('ppAll').hidden = !grade;
+    freeUrls('pp');
+    const probs = (pr.pids || []).map(id => C.wrongs.get(id));
+    $('ppGrid').replaceChildren(...probs.map((p, i) => {
+      if (!p) { const d = el('div', 'it', (i + 1) + '번: 지운 문제'); return d; }
+      const on = grade ? panel.wrong.has(p.id) : panel.pick.has(p.id);
+      const it = el('div', 'it' + (on ? (grade ? ' x' : ' pk') : ''));
+      it.tabIndex = 0; it.setAttribute('role', 'button'); it.setAttribute('aria-pressed', String(on));
+      it.append(el('span', 'no', (i + 1) + '번'), thumb('pp', p.blob, (i + 1) + '번 문제'), el('small', '', probLabel(p) + (p.type ? ' · ' + Types.label(p.type) : '')));
+      if (grade && on && weakable) {
+        const lab = el('label', 'wk'); const ck = document.createElement('input'); ck.type = 'checkbox'; ck.checked = panel.weak.has(p.id);
+        ck.addEventListener('click', e => e.stopPropagation());
+        ck.addEventListener('change', () => { if (ck.checked) panel.weak.add(p.id); else panel.weak.delete(p.id); });
+        lab.addEventListener('click', e => e.stopPropagation());
+        lab.append(ck, document.createTextNode('약점으로'));
+        it.appendChild(lab);
+      }
+      const toggle = () => {
+        const set = grade ? panel.wrong : panel.pick;
+        if (set.has(p.id)) { set.delete(p.id); panel.weak.delete(p.id); }
+        else { set.add(p.id); if (grade && weakable) panel.weak.add(p.id); }
+        renderPanel();
+      };
+      it.addEventListener('click', toggle);
+      it.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+      return it;
+    }));
+    const n = probs.filter(Boolean).length;
+    if (grade) {
+      $('ppScore').textContent = '맞음 ' + (n - panel.wrong.size) + ' / ' + n + ' (' + pct(n - panel.wrong.size, n) + '%)';
+      $('ppGo').textContent = '채점 저장';
+      $('ppGo').disabled = !n;
+    } else {
+      $('ppScore').textContent = panel.pick.size + '문제 선택';
+      $('ppGo').textContent = panel.pick.size ? panel.pick.size + '문제로 ' + roundName((pr.round || 0) + 1) + ' 프린트 만들기' : '문제를 고르세요';
+      $('ppGo').disabled = !panel.pick.size;
+    }
+  }
+  async function panelGo() {
+    if (!panel) return;
+    const pr = C.prints.get(panel.pid); if (!pr) return;
+    if (panel.mode === 'pick') {
+      const order = (pr.pids || []).filter(id => panel.pick.has(id));
+      const s = get(pr.sid);
+      await printFromProbs(order, (pr.round || 0) + 1, (s ? s.name + ' ' : '') + roundName((pr.round || 0) + 1), pr.id, $('ppGo'));
+      return;
+    }
+    // 채점 저장
+    const d = todayStr();
+    let ok = 0, n = 0, newWeak = 0;
+    for (const pid of pr.pids || []) {
+      const p = C.wrongs.get(pid); if (!p) continue;
+      const right = !panel.wrong.has(pid);
+      n++; if (right) ok++;
+      const at = attemptsOf(p).filter(a => a.pid !== pr.id);
+      at.push({pid: pr.id, r: pr.round || 0, d, ok: right});
+      const o = {...p, attempts: at.slice(-200), last: d};
+      if (!right) { o.solved = false; o.count = (p.count || 0) + 1; }
+      if (!right && panel.weak.has(pid) && !p.weak) { o.weak = true; newWeak++; }
+      await save('wrongs', o);
+    }
+    const upd = {...pr, graded: true, wrong: [...panel.wrong].filter(id => (pr.pids || []).includes(id)), weakSet: [...panel.weak], score: {ok, n}, gradedAt: d};
+    await save('prints', upd);
+    await touch(pr.sid);
+    closePanel();
+    renderAll();
+    toast('채점을 저장했습니다: ' + ok + '/' + n + ' (' + pct(ok, n) + '%)' + (newWeak ? ' · 약점 ' + newWeak + '문제 추가' : '') + (n - ok ? ' · 「틀린 문제로 ' + roundName((pr.round || 0) + 1) + '」로 다음 프린트를 만들 수 있습니다.' : ''));
   }
 
   /* ---------- 숙제·기록 ---------- */
@@ -2741,7 +3451,7 @@ const Students = (() => {
     const o = {id: newId(), sid: cur, date: d, kind: KINDS.includes(kind) ? kind : '기타', text: t, done: false, created: Date.now()};
     if (!await save('logs', o)) return false;
     await touch(cur);
-    renderLogs(); renderList();
+    renderLogs(); renderList(); renderSummary(); renderProgress();
     return true;
   }
 
@@ -2751,6 +3461,7 @@ const Students = (() => {
     const total = list.length, todo = list.filter(l => l.kind === '숙제' && !l.done).length;
     if (f === 'hw') list = list.filter(l => l.kind === '숙제');
     if (f === 'todo') list = list.filter(l => l.kind === '숙제' && !l.done);
+    if (f === 'prg') list = list.filter(l => l.kind === '진도');
     $('lgCount').textContent = '기록 ' + total + '개 · 안 한 숙제 ' + todo + '개';
     $('lgList').replaceChildren(...list.map(l => {
       const li = el('li', l.done ? 'done' : '');
@@ -2758,7 +3469,7 @@ const Students = (() => {
       if (l.kind === '숙제') {
         const ck = document.createElement('input'); ck.type = 'checkbox'; ck.checked = !!l.done; ck.style.width = ck.style.height = '20px';
         ck.setAttribute('aria-label', '숙제 완료');
-        ck.addEventListener('change', async () => { if (await save('logs', {...l, done: ck.checked})) { renderLogs(); renderList(); } });
+        ck.addEventListener('change', async () => { if (await save('logs', {...l, done: ck.checked})) { renderLogs(); renderList(); renderSummary(); } });
         first.appendChild(ck);
       }
       const head = el('span');
@@ -2766,107 +3477,93 @@ const Students = (() => {
       const txt = el('span', 'txt', l.text);
       const del = el('button', 'btn sm', '삭제'); del.type = 'button';
       del.addEventListener('click', () => armed(del, '정말 삭제', async () => {
-        try { await Store.del('logs', l.id); C.logs.delete(l.id); renderLogs(); renderList(); } catch (e) { toast('삭제하지 못했습니다.', true); }
+        try { await Store.del('logs', l.id); C.logs.delete(l.id); renderLogs(); renderList(); renderSummary(); renderProgress(); } catch (e) { toast('삭제하지 못했습니다.', true); }
       }));
       li.append(first, head, txt, del);
       return li;
     }));
   }
 
-  /* ---------- 오답 ---------- */
+  /* ---------- 문제 보관함 ---------- */
+  // 「프린트 만들기」에서 바로 오답으로 저장 (틀림 1번으로 기록)
   async function addWrongs(sid, items) {
     if (!get(sid)) { toast('학생을 찾을 수 없습니다.', true); return {added: 0, again: 0}; }
     let added = 0, again = 0;
+    const d = todayStr();
     for (const it of items) {
-      const ex = it.num != null ? [...C.wrongs.values()].find(w => w.sid === sid && w.src === it.src && w.page === it.page && w.num === it.num) : null;
-      if (ex) {
-        if (await save('wrongs', {...ex, count: (ex.count || 1) + 1, last: todayStr(), solved: false})) again++;
-        continue;
-      }
-      const w = {id: newId(), sid, src: it.src, page: it.page, num: it.num, label: it.label || '', w: it.w, h: it.h,
-        numBox: it.numBox || null, blob: it.blob, created: todayStr(), last: todayStr(), count: 1, solved: false};
-      if (await save('wrongs', w)) added++;
+      const before = it.num != null ? probsOf(sid).find(w => w.src === it.src && w.page === it.page && w.num === it.num) : null;
+      const p = before || await ensureProb(sid, it, 'wrong');
+      if (!p) continue;
+      const o = {...p, attempts: attemptsOf(p).concat([{pid: null, r: 0, d, ok: false}]).slice(-200), last: d, solved: false, count: (p.count || 0) + 1};
+      if (await save('wrongs', o)) { if (before) again++; else added++; }
     }
     await touch(sid);
-    renderList(); if (cur === sid) renderWrongs();
+    if (cur === sid) renderAll(); else renderList();
     return {added, again};
   }
 
-  function visibleWrongs() {
-    const show = $('wrShowSolved').checked;
-    return wrongsOf(cur).filter(w => show || !w.solved)
-      .sort((a, b) => (b.last || '').localeCompare(a.last || '') || (a.src || '').localeCompare(b.src || '') || a.page - b.page || (a.num || 0) - (b.num || 0));
+  function visibleProbs() {
+    const v = $('wrView').value;
+    let list = probsOf(cur);
+    if (v === 'wrong') list = list.filter(isWrong);
+    else if (v === 'weak') list = list.filter(p => p.weak && !p.solved);
+    else if (v === 'solved') list = list.filter(p => p.solved);
+    return list.sort((a, b) => (b.last || '').localeCompare(a.last || '') || (a.src || '').localeCompare(b.src || '') || a.page - b.page || (a.num || 0) - (b.num || 0));
   }
-
-  function renderWrongs() {
-    thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = [];
-    const all = wrongsOf(cur), list = visibleWrongs();
+  function renderBox() {
+    freeUrls('box');
+    const all = probsOf(cur), list = visibleProbs();
     for (const id of [...picked]) if (!list.some(w => w.id === id)) picked.delete(id);
-    $('wrCount').textContent = '(풀 문제 ' + all.filter(w => !w.solved).length + ' · 해결 ' + all.filter(w => w.solved).length + ')';
+    $('wrCount').textContent = '(틀린 문제 ' + all.filter(isWrong).length + ' · 약점 ' + all.filter(p => p.weak && !p.solved).length + ' · 전체 ' + all.length + ')';
     $('wrNone').hidden = list.length > 0;
-    $('wrNone').textContent = all.length ? '해결하지 않은 오답이 없습니다.' : '아직 저장한 오답이 없습니다.';
+    $('wrNone').textContent = all.length ? '이 보기에는 문제가 없습니다.' : '아직 문제가 없습니다.';
     $('wrGrid').replaceChildren(...list.map(w => {
       const lab = el('label', w.solved ? 'solved' : '');
       const top = el('span', 'top');
       const ck = document.createElement('input'); ck.type = 'checkbox'; ck.checked = picked.has(w.id); ck.style.width = ck.style.height = '20px';
-      ck.addEventListener('change', () => { if (ck.checked) picked.add(w.id); else picked.delete(w.id); updateWrButtons(); });
-      top.append(ck, el('span', '', w.page + '쪽 ' + (w.label ? w.label + ' ' : '') + (w.num ? w.num + '번' : '')), el('span', 'cnt', (w.count || 1) > 1 ? (w.count + '번 틀림') : ''));
-      const img = document.createElement('img');
-      try { if (w.blob) { const u = URL.createObjectURL(w.blob); thumbs.push(u); img.src = u; } } catch (e) {}
-      img.alt = w.page + '쪽 ' + (w.num || '') + '번 문제';
-      const meta = el('small', '', (w.src || '') + ' · ' + (w.last || w.created || '') + (w.solved ? ' · 해결' : ''));
+      ck.addEventListener('change', () => { if (ck.checked) picked.add(w.id); else picked.delete(w.id); updateBoxButtons(); });
+      const t = tally(w);
+      const wrongN = t.n - t.ok;
+      top.append(ck, el('span', '', probLabel(w)), el('span', 'cnt', wrongN > 1 ? wrongN + '번 틀림' : ''));
+      const meta = el('small', '', [w.type ? Types.label(w.type) : '', (w.src || '').replace(/\.pdf$/i, ''), w.last || w.created || '', w.solved ? '해결' : ''].filter(Boolean).join(' · '));
       meta.style.color = 'var(--mute)'; meta.style.overflowWrap = 'anywhere';
-      lab.append(top, img, meta);
+      lab.append(top, thumb('box', w.blob, probLabel(w)), meta);
+      if (w.weak && !w.solved) lab.appendChild(el('small', 'wkb', '약점'));
       return lab;
     }));
-    updateWrButtons();
+    updateBoxButtons();
   }
-  function updateWrButtons() {
-    const n = picked.size, list = visibleWrongs();
-    $('wrPrint').textContent = n ? '선택한 ' + n + '문제로 오답 프린트' : '풀 문제 전체로 오답 프린트';
-    $('wrPrint').disabled = !list.some(w => !w.solved) && !n;
-    $('wrSolve').disabled = !n; $('wrDel').disabled = !n;
+  function updateBoxButtons() {
+    const n = picked.size, list = visibleProbs();
+    const wrongs = list.filter(isWrong);
+    $('wrPrint').textContent = n ? '선택한 ' + n + '문제로 오답 프린트' : '틀린 문제 전체로 오답 프린트';
+    $('wrPrint').disabled = !n && !wrongs.length;
+    $('wrSolve').disabled = !n; $('wrDel').disabled = !n; $('wrWeak').disabled = !n;
     $('wrAll').textContent = n && n === list.length ? '선택 해제' : '전체 선택';
     $('wrAll').disabled = !list.length;
-    const allSolved = n && [...picked].every(id => C.wrongs.get(id) && C.wrongs.get(id).solved);
-    $('wrSolve').textContent = allSolved ? '다시 풀 문제로' : '해결로 표시';
+    const sel = [...picked].map(id => C.wrongs.get(id)).filter(Boolean);
+    $('wrSolve').textContent = sel.length && sel.every(w => w.solved) ? '다시 풀 문제로' : '해결로 표시';
+    $('wrWeak').textContent = sel.length && sel.every(w => w.weak) ? '약점 해제' : '약점으로 표시';
   }
-
-  async function printWrongs(force) {
-    const s = get(cur); if (!s) return;
-    const list = picked.size ? visibleWrongs().filter(w => picked.has(w.id)) : visibleWrongs().filter(w => !w.solved);
+  async function boxPrint() {
+    const list = picked.size ? visibleProbs().filter(w => picked.has(w.id)) : visibleProbs().filter(isWrong);
     if (!list.length) return;
-    if (list.length > MAX_ITEMS) { toast('한 번에 최대 ' + MAX_ITEMS + '문제까지 출력할 수 있습니다.', true); return; }
-    const btn = $('wrPrint');
-    if (S.items.length && force !== true) { armed(btn, '시험지의 ' + S.items.length + '문제를 비우고 만들까요? 한 번 더 누르기', () => printWrongs(true)); return; }
-    busy(true, '오답 프린트를 준비하는 중…');
-    try {
-      const items = list.map(w => ({id: ++S.seq, src: w.src, page: w.page, num: w.num, label: w.label || '', w: w.w, h: w.h,
-        blob: w.blob, url: URL.createObjectURL(w.blob), numBox: w.numBox ? {...w.numBox} : null}));
-      await replaceItems(items, s.name + ' 오답 노트', safeFileName(s.name + '_오답노트_' + todayStr()).replace(/\.pdf$/, ''));
-      await addLog('오답', '오답 프린트 ' + items.length + '문제 만듦', todayStr());
-      busy(false);
-      showTab('maker');
-      toast(s.name + ' 오답 ' + items.length + '문제로 시험지를 채웠습니다. 확인 후 「PDF로 저장」을 누르세요.');
-    } catch (e) {
-      busy(false);
-      toast('오답 문제를 불러오지 못했습니다. 일부 그림이 손상되었을 수 있습니다.', true);
-    }
+    const s = get(cur);
+    if (await printFromProbs(list.map(w => w.id), 1, s.name + ' 오답', null, $('wrPrint'))) picked.clear();
   }
-
-  async function toggleSolved() {
-    const ids = [...picked];
-    const allSolved = ids.every(id => C.wrongs.get(id) && C.wrongs.get(id).solved);
-    for (const id of ids) { const w = C.wrongs.get(id); if (w) await save('wrongs', {...w, solved: !allSolved}); }
-    picked.clear(); renderWrongs(); renderList();
-    toast(ids.length + '문제를 ' + (allSolved ? '다시 풀 문제로 돌렸습니다.' : '해결로 표시했습니다.'));
+  async function toggleField(field) {
+    const sel = [...picked].map(id => C.wrongs.get(id)).filter(Boolean);
+    const allOn = sel.every(w => w[field]);
+    for (const w of sel) await save('wrongs', {...w, [field]: !allOn});
+    picked.clear(); renderAll();
+    toast(sel.length + '문제를 ' + (field === 'solved' ? (allOn ? '다시 풀 문제로 돌렸습니다.' : '해결로 표시했습니다.') : (allOn ? '약점에서 뺐습니다.' : '약점으로 표시했습니다.')));
   }
-  async function deleteWrongs() {
+  async function deleteProbs() {
     const ids = [...picked];
     try { for (const id of ids) { await Store.del('wrongs', id); C.wrongs.delete(id); } }
     catch (e) { toast('일부를 삭제하지 못했습니다.', true); }
-    picked.clear(); renderWrongs(); renderList();
-    toast(ids.length + '문제를 오답에서 지웠습니다.');
+    picked.clear(); renderAll();
+    toast(ids.length + '문제를 보관함에서 지웠습니다. (이 문제가 들어 있던 프린트에는 「지운 문제」로 남습니다)');
   }
 
   /* ---------- 백업 ---------- */
@@ -2880,7 +3577,7 @@ const Students = (() => {
   }
   async function exportBackup() {
     if (!C.students.size) { toast('내보낼 학생 정보가 없습니다.', true); return; }
-    const name = '시험지만들기_학생백업_' + todayStr() + '.json';
+    const name = '과외준비실_학생백업_' + todayStr() + '.json';
     const ctx = await prepareSave(name, '백업 파일', 'application/json', '.json');
     if (ctx.cancel) { toast('저장을 취소했습니다.'); return; }
     busy(true, '백업 파일을 만드는 중…');
@@ -2888,7 +3585,7 @@ const Students = (() => {
     try {
       const wr = [];
       for (const w of C.wrongs.values()) { const {blob, ...rest} = w; wr.push({...rest, png: blob ? await blobToB64(blob) : null}); }
-      const data = {app: 'exam-maker-students', version: 1, exported: new Date().toISOString(), students: [...C.students.values()], logs: [...C.logs.values()], wrongs: wr};
+      const data = {app: 'exam-maker-students', version: 2, exported: new Date().toISOString(), students: [...C.students.values()], logs: [...C.logs.values()], wrongs: wr, prints: [...C.prints.values()], typeNames: Types.fixes()};
       file = new Blob([JSON.stringify(data)], {type: 'application/json'});
     } catch (e) { busy(false); toast('백업 파일을 만들지 못했습니다.', true); return; }
     busy(false);
@@ -2907,6 +3604,10 @@ const Students = (() => {
     o.fill = color(b.fill, '#ffffff'); o.ink = color(b.ink, '#111111'); o.center = !!b.center;
     return o;
   }
+  function cleanType(t) {
+    if (!t || typeof t !== 'object' || typeof t.key !== 'string') return null;
+    return {key: str(t.key, 300), book: str(t.book, 200), no: Number.isInteger(t.no) && t.no >= 0 && t.no < 1000 ? t.no : null, name: str(t.name, 40)};
+  }
   async function importBackup(file) {
     if (!file) return;
     if (file.size > 800 * 1024 * 1024) { toast('파일이 너무 큽니다.', true); return; }
@@ -2915,7 +3616,7 @@ const Students = (() => {
       let data;
       try { data = JSON.parse(await file.text()); } catch (e) { throw {msg: '백업 파일을 읽을 수 없습니다. 손상되었거나 다른 파일입니다.'}; }
       if (!data || data.app !== 'exam-maker-students' || !Array.isArray(data.students)) throw {msg: '이 프로그램의 학생 백업 파일이 아닙니다.'};
-      let ns = 0, nl = 0, nw = 0;
+      let ns = 0, nl = 0, nw = 0, np = 0;
       const sids = new Set(C.students.keys());
       for (const s of data.students) {
         if (!s || !okId(s.id)) continue;
@@ -2929,18 +3630,35 @@ const Students = (() => {
         const o = {id: l.id, sid: l.sid, date: dstr(l.date), kind: KINDS.includes(l.kind) ? l.kind : '기타', text, done: !!l.done, created: num(l.created, 0, 1e14, Date.now())};
         if (await save('logs', o)) nl++;
       }
+      const wids = new Set(C.wrongs.keys());
       for (const w of Array.isArray(data.wrongs) ? data.wrongs : []) {
         if (!w || !okId(w.id) || !sids.has(w.sid) || typeof w.png !== 'string' || w.png.length > 40e6 || !/^[A-Za-z0-9+/=]+$/.test(w.png.slice(0, 200))) continue;
         let blob; try { blob = b64ToBlob(w.png, 'image/png'); } catch (e) { continue; }
+        const attempts = (Array.isArray(w.attempts) ? w.attempts : []).slice(-200).filter(a => a && typeof a === 'object')
+          .map(a => ({pid: okId(a.pid) ? a.pid : null, r: Math.round(num(a.r, 0, 50, 0)), d: dstr(a.d), ok: !!a.ok}));
         const o = {id: w.id, sid: w.sid, src: str(w.src, 200), page: Math.round(num(w.page, 0, 100000, 0)),
           num: Number.isInteger(w.num) && w.num > 0 && w.num < 10000 ? w.num : null, label: str(w.label, 10),
           w: num(w.w, 1, 5000, 100), h: num(w.h, 1, 5000, 100), numBox: cleanNumBox(w.numBox), blob,
-          created: dstr(w.created), last: dstr(w.last), count: Math.round(num(w.count, 1, 999, 1)), solved: !!w.solved};
-        if (await save('wrongs', o)) nw++;
+          type: cleanType(w.type), origin: w.origin === 'print' ? 'print' : 'wrong', attempts, weak: !!w.weak,
+          created: dstr(w.created), last: dstr(w.last), count: Math.round(num(w.count, 0, 999, 1)), solved: !!w.solved};
+        if (await save('wrongs', o)) { nw++; wids.add(o.id); }
+      }
+      for (const p of Array.isArray(data.prints) ? data.prints : []) {
+        if (!p || !okId(p.id) || !sids.has(p.sid)) continue;
+        const ids = a => (Array.isArray(a) ? a : []).filter(id => okId(id) && wids.has(id)).slice(0, 1000);
+        const pids = ids(p.pids); if (!pids.length) continue;
+        const o = {id: p.id, sid: p.sid, title: str(p.title, 60) || '프린트', date: dstr(p.date), round: Math.round(num(p.round, 0, 50, 0)),
+          parent: okId(p.parent) ? p.parent : null, pids, graded: !!p.graded, wrong: ids(p.wrong), weakSet: ids(p.weakSet),
+          score: p.score && typeof p.score === 'object' ? {ok: Math.round(num(p.score.ok, 0, 1000, 0)), n: Math.round(num(p.score.n, 0, 1000, 0))} : null,
+          created: num(p.created, 0, 1e14, Date.now())};
+        if (await save('prints', o)) np++;
+      }
+      if (data.typeNames && typeof data.typeNames === 'object') {
+        for (const [k, v] of Object.entries(data.typeNames).slice(0, 5000)) if (typeof k === 'string' && k.length < 300 && typeof v === 'string') Types.setFix(k, v.slice(0, 40));
       }
       busy(false);
       renderList(); refreshSelects(); renderDetail();
-      toast('백업을 불러왔습니다: 학생 ' + ns + '명, 기록 ' + nl + '개, 오답 ' + nw + '문제.');
+      toast('백업을 불러왔습니다: 학생 ' + ns + '명, 기록 ' + nl + '개, 문제 ' + nw + '개, 프린트 ' + np + '개.');
     } catch (e) {
       busy(false);
       toast((e && e.msg) || '백업을 불러오지 못했습니다.', true);
@@ -2952,24 +3670,30 @@ const Students = (() => {
   for (const id of ['stuName', 'stuInfo']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') addStudent(); });
   $('stuSearch').addEventListener('input', renderList);
   for (const id of ['sdName', 'sdInfo', 'sdMemo']) $(id).addEventListener('input', onEdit);
-  $('sdDel').addEventListener('click', () => armed($('sdDel'), '기록·오답까지 모두 삭제? 한 번 더 누르기', deleteStudent));
+  $('sdDel').addEventListener('click', () => armed($('sdDel'), '프린트·기록·문제까지 모두 삭제? 한 번 더 누르기', deleteStudent));
   const doLog = async () => { if (await addLog($('lgKind').value, $('lgText').value, $('lgDate').value)) { $('lgText').value = ''; $('lgText').focus(); } };
   $('lgAdd').addEventListener('click', doLog);
   $('lgText').addEventListener('keydown', e => { if (e.key === 'Enter') doLog(); });
   $('lgFilter').addEventListener('change', renderLogs);
-  $('wrShowSolved').addEventListener('change', () => { picked.clear(); renderWrongs(); });
+  $('wrView').addEventListener('change', () => { picked.clear(); renderBox(); });
   $('wrAll').addEventListener('click', () => {
-    const list = visibleWrongs();
+    const list = visibleProbs();
     if (picked.size === list.length) picked.clear(); else list.forEach(w => picked.add(w.id));
-    renderWrongs();
+    renderBox();
   });
-  $('wrPrint').addEventListener('click', () => printWrongs(false));
-  $('wrSolve').addEventListener('click', toggleSolved);
-  $('wrDel').addEventListener('click', () => armed($('wrDel'), '선택한 ' + picked.size + '문제 삭제? 한 번 더', deleteWrongs));
+  $('wrPrint').addEventListener('click', boxPrint);
+  $('wrSolve').addEventListener('click', () => toggleField('solved'));
+  $('wrWeak').addEventListener('click', () => toggleField('weak'));
+  $('wrDel').addEventListener('click', () => armed($('wrDel'), '선택한 ' + picked.size + '문제 삭제? 한 번 더', deleteProbs));
+  $('ppClose').addEventListener('click', closePanel);
+  $('ppGo').addEventListener('click', panelGo);
+  $('ppAll').addEventListener('click', () => { if (panel) { panel.wrong.clear(); panel.weak.clear(); renderPanel(); } });
+  $('recSave').addEventListener('click', () => recordSheet($('recStu').value));
+  $('recStu').addEventListener('change', updateRec);
   $('bkOut').addEventListener('click', exportBackup);
   $('bkIn').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; importBackup(f); });
 
-  return {init, get, count, addWrongs, refreshSelects};
+  return {init, get, count, addWrongs, refreshSelects, updateRec, recordSheet};
 })();
 
 /* ---------- 탭 ---------- */

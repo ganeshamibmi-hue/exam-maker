@@ -522,6 +522,17 @@ async function detectRaw(n, opts) {
   const bars = boxes.filter(b => b.kind === 'color' && b.w >= cols[colOf(b.x)].w * 0.45 && b.fill > 0.6);
   const badges = [];
   const heads = [];   // [유형] 같은 머리글 위치: 문제 영역을 여기서 끊음
+  const secs = [];    // 유형 제목 상자 (문제 유형 파악용): {col, x, y, x2, y2, right, text?, no?}
+  const secText = b => {
+    // 글자 정보가 있으면 같은 줄 오른쪽 글자를 제목으로
+    const line = items.filter(it => it.yb > b.y - 2 && it.top < b.y2 + 2 && it.x >= b.x - 2 && it.x < cols[colOf(b.x + 2)].x1).sort((a, c) => a.x - c.x);
+    return line.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+  };
+  const addSec = (b, extra) => {
+    const ci = colOf(b.x + 2);
+    if (secs.some(o => o.col === ci && Math.abs(o.y - b.y) < 6)) return;
+    secs.push({col: ci, x: b.x, y: b.y, x2: b.x2, y2: b.y2, right: cols[ci].x1 - 4, ...extra});
+  };
   for (const b of boxes) {
     if (b.y < H * 0.03 || b.y2 > H * 0.955) continue;
     const col = cols[colOf(b.x + 2)];
@@ -537,9 +548,9 @@ async function detectRaw(n, opts) {
     }
     // 글자 없는 검은 덩어리는 그림일 수 있음: 흰 숫자 구멍이 있는 상자 모양만 인정
     if (b.kind === 'dark' && !txt && !sparse && !(b.fill > 0.6 && b.fill < 0.93 && b.h >= 9 && b.h <= 30 && b.w <= 70)) continue;
-    if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); continue; }   // [유형], [개념] 같은 머리글 상자
+    if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); if (/유형|TYPE|Type/.test(txt)) addSec(b, {text: secText(b)}); continue; }   // [유형], [개념] 같은 머리글 상자
     // 글자 정보가 없어도: 납작한 테두리 상자 안의 작은 상자는 머리글
-    if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); continue; } }
+    if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); addSec(b, {}); continue; } }
     const cand = {src: 'badge', x: b.x, y: b.y, w: b.w, x2: b.x2, h: b.h, yb: b.y2, col: colOf(b.x + 2), num: null, label: '', strong: true, numBox: null};
     const m = /(\d{1,4})(?!.*\d)/.exec(txt);
     const fillHex = hex(b.rgb), ink = lum(b.rgb) < 165 ? '#ffffff' : '#111111';
@@ -695,6 +706,8 @@ async function detectRaw(n, opts) {
   if (!accepted.length) {
     const r = [];
     r.noText = noText;
+    secs.sort((a, b) => a.col - b.col || a.y - b.y);
+    r.secs = secs;
     return r;
   }
 
@@ -748,7 +761,11 @@ async function detectRaw(n, opts) {
 
   /* --- 문제 영역 만들기 --- */
   // 번호 순서에 안 맞아 빠진 칠한 상자(예: [유형] 09)도 머리글로 봄
-  for (const c of merged) if ((c.rightNum || c.src === 'badge') && !finals.includes(c)) heads.push({x: c.x, y: c.y});
+  for (const c of merged) if ((c.rightNum || c.src === 'badge') && !finals.includes(c)) {
+    heads.push({x: c.x, y: c.y});
+    // 상자 + 오른쪽 번호 모양(유형 09)은 유형 제목
+    if (c.rightNum && sparse) addSec({x: c.x, y: c.y, x2: c.x2, y2: c.yb}, {no: c.num});
+  }
   const result = [];
   for (let ci = 0; ci < cols.length; ci++) {
     const col = cols[ci];
@@ -774,8 +791,16 @@ async function detectRaw(n, opts) {
       result.push({col: ci, num: c.num, guess: !!c.guess, alt: !!c.alt, label: c.label || '', x: r.x, y: r.y, w: r.w, h: r.h, numBox: nb});
     }
   }
+  // 각 문제가 어느 유형 제목 아래 있는지 (읽는 순서: 왼쪽 단 위→아래, 오른쪽 단 위→아래)
+  secs.sort((a, b) => a.col - b.col || a.y - b.y);
+  for (const f of result) {
+    let si = -1;
+    secs.forEach((sc, i) => { if (sc.col < f.col || (sc.col === f.col && sc.y < f.y + 4)) si = i; });
+    f.sec = si;
+  }
   result.sort((a, b) => (a.num == null) - (b.num == null) || (a.num || 0) - (b.num || 0));
   result.noText = noText;
+  result.secs = secs;
   return result;
 }
 
