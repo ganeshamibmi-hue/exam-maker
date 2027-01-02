@@ -286,6 +286,16 @@ async function drawOverlay() {
     for (const h of ['nw', 'ne', 'sw', 'se']) {
       const d = document.createElement('div'); d.className = 'h'; d.dataset.h = h; s.appendChild(d);
     }
+    // 고른 상자 바로 아래(아래가 모자라면 위)에 담기 버튼
+    const go = document.createElement('div');
+    go.className = 'selgo' + (S.sel.y + S.sel.h > S.pageH * 0.93 ? ' up' : '');
+    const b1 = document.createElement('button'); b1.type = 'button'; b1.className = 'go';
+    b1.textContent = targetSid() ? '학생 오답에 담기' : '시험지에 담기';
+    b1.addEventListener('click', e => { e.stopPropagation(); addSelection(); });
+    const b2 = document.createElement('button'); b2.type = 'button'; b2.className = 'no'; b2.textContent = '취소';
+    b2.addEventListener('click', e => { e.stopPropagation(); S.sel = null; drawOverlay(); });
+    go.append(b1, b2);
+    s.appendChild(go);
     ov.appendChild(s);
   }
   $('selBar').hidden = !S.sel;
@@ -311,6 +321,7 @@ function boxLabel(f) {
   };
   ov.addEventListener('pointerdown', e => {
     if (!S.pdf || e.button > 0) return;
+    if (e.target.closest && e.target.closest('.selgo')) return;   // 담기·취소 버튼은 그냥 누르기
     e.preventDefault();
     const p = pt(e);
     const t = e.target;

@@ -42,6 +42,12 @@ input:focus-visible,select:focus-visible,button:focus-visible,.btn:focus-within{
 .box.added{border-color:var(--ok);background:rgba(19,122,62,.10)}
 .box.added span{background:var(--ok)}
 .sel{position:absolute;border:2px dashed var(--sel);background:rgba(26,98,214,.12);cursor:move}
+.selgo{position:absolute;left:-2px;top:calc(100% + 4px);display:flex;gap:4px;z-index:5;white-space:nowrap}
+.selgo.up{top:auto;bottom:calc(100% + 4px)}
+.selgo button{font:inherit;font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;border:0;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.selgo .go{background:var(--acc);color:#fff}
+.selgo .no{background:#fff;color:#333}
+#selBar:not([hidden]){position:sticky;bottom:0;z-index:20;background:var(--card,#fff);padding:10px;border-radius:10px;box-shadow:0 -2px 12px rgba(0,0,0,.18);margin-top:8px}
 .h{position:absolute;width:18px;height:18px;background:var(--sel);border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
 .h[data-h=nw]{left:0;top:0;cursor:nwse-resize}.h[data-h=ne]{left:100%;top:0;cursor:nesw-resize}.h[data-h=sw]{left:0;top:100%;cursor:nesw-resize}.h[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
 #empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;min-height:300px;color:var(--mute);border:2px dashed var(--line);border-radius:10px;padding:20px}
@@ -722,6 +728,16 @@ async function drawOverlay() {
     for (const h of ['nw', 'ne', 'sw', 'se']) {
       const d = document.createElement('div'); d.className = 'h'; d.dataset.h = h; s.appendChild(d);
     }
+    // 고른 상자 바로 아래(아래가 모자라면 위)에 담기 버튼
+    const go = document.createElement('div');
+    go.className = 'selgo' + (S.sel.y + S.sel.h > S.pageH * 0.93 ? ' up' : '');
+    const b1 = document.createElement('button'); b1.type = 'button'; b1.className = 'go';
+    b1.textContent = targetSid() ? '학생 오답에 담기' : '시험지에 담기';
+    b1.addEventListener('click', e => { e.stopPropagation(); addSelection(); });
+    const b2 = document.createElement('button'); b2.type = 'button'; b2.className = 'no'; b2.textContent = '취소';
+    b2.addEventListener('click', e => { e.stopPropagation(); S.sel = null; drawOverlay(); });
+    go.append(b1, b2);
+    s.appendChild(go);
     ov.appendChild(s);
   }
   $('selBar').hidden = !S.sel;
@@ -747,6 +763,7 @@ function boxLabel(f) {
   };
   ov.addEventListener('pointerdown', e => {
     if (!S.pdf || e.button > 0) return;
+    if (e.target.closest && e.target.closest('.selgo')) return;   // 담기·취소 버튼은 그냥 누르기
     e.preventDefault();
     const p = pt(e);
     const t = e.target;
@@ -1435,6 +1452,7 @@ const OCR = (() => {
   let learned = [];
   function learn(g, d) {
     if (!g || !g.v || d < 0 || d > 9) return;
+    if (!(g.a >= 0.28 && g.a <= 0.95)) return;     // 두 글자가 붙은 덩어리 등은 배우지 않음
     const same = learned.filter(t => t.d === d);
     if (same.length >= 16) learned.splice(learned.indexOf(same[0]), 1);
     learned.push({d, a: g.a, v: g.v, own: true});
@@ -1445,6 +1463,7 @@ const OCR = (() => {
     const tp = learned.length ? templates().concat(learned) : templates();
     const best = new Array(10).fill(Infinity);
     for (const t of tp) {
+      if (t.own && Math.abs(aspect - t.a) > 0.2) continue;   // 배운 모양은 폭 비율이 비슷할 때만
       let s = 0;
       for (let i = 0; i < v.length; i++) { const e = v[i] - t.v[i]; s += e * e; }
       s = s / v.length + 0.08 * Math.abs(aspect - t.a);
@@ -1610,7 +1629,7 @@ const OCR = (() => {
         const gv = normalize(gc, 0, 0, pw, ph);
         const r = readGlyph(gv, pw / ph);
         digits += r.d; worst = Math.max(worst, r.score); minMargin = Math.min(minMargin, r.margin);
-        glyphs.push({d: r.d, score: r.score, x1: c.x0 + px1, px1: rx + c.x0 + px1, best: r.best, v: gv, a: pw / ph});
+        glyphs.push({d: r.d, score: r.score, x0: c.x0 + px0, x1: c.x0 + px1, ph, px1: rx + c.x0 + px1, best: r.best, v: gv, a: pw / ph});
       }
     }
     // 뒤쪽 글자가 숫자가 아니면(아이콘·표시 등) 앞부분만 번호로 씀
@@ -1619,6 +1638,9 @@ const OCR = (() => {
       for (; L >= 1; L--) {
         // 버리는 글자는 확실히 숫자가 아닌 것이어야 함 (애매한 숫자를 잘라 45 → 4가 되지 않게)
         if (glyphs[L].score < 0.16) { L = 0; break; }
+        // 바로 붙어 있고 키·폭이 앞 숫자와 같으면 숫자 (이 책 글꼴의 9 등이 본보기와 달라도 39 → 3이 되지 않게)
+        const g = glyphs[L], p = glyphs[L - 1];
+        if (g.a >= 0.38 && g.a <= 0.85 && Math.abs(g.ph - p.ph) <= 0.12 * p.ph && g.x0 - p.x1 <= 0.3 * p.ph && glyphs[L].score < 0.3) { L = 0; break; }
         w2 = Math.max(...glyphs.slice(0, L).map(g => g.score));
         if (w2 <= opt.prefixLim) break;
       }
@@ -1776,7 +1798,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
           for (const fn of [inkFn, noText ? 'autoLow' : isColored ? 'auto' : 'autoLow']) {
             let q = null;
             try { q = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, wwb + 2, sh + 2, fn, {...popt, minHr: 0.7}); } catch (e) { q = null; }
-            if (q && q.glyphs.length && (!r || q.score < r.score - 0.02)) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
+            if (q && q.glyphs.length && (!r || (q.score < r.score - 0.02 && (r.glyphs.length >= 3 || q.glyphs.length >= r.glyphs.length)))) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
           }
         }
       }
@@ -2277,7 +2299,7 @@ function candCost(c, v) {
     if (c.hangul) cost += 0.3;
     else if (c.noDigit && !c.colored && cost > 0.1) cost += 0.08;
     if (c.tess) {
-      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 60 ? 0.05 : cost);
+      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 50 ? 0.05 : cost);
       else if (c.tess.conf >= 85) cost += 0.08;
     }
     // 칠한 상자는 모양만으로도 문제 번호 자리라서, 숫자를 잘 못 읽어도 번호를 붙일 수 있음
@@ -2302,7 +2324,6 @@ async function tessCheck(hi, pix) {
   };
   for (const c of pix) {
     if (!c.numBox || !c.glyphs) continue;
-    if (c.ocr != null && c.ocr < 0.025 && c.colored) continue;   // 이미 아주 확실한 색 번호
     if (budget <= 0) break;
     const t = await read(c.numBox.x, c.numBox.y, c.numBox.w, c.numBox.h);
     if (t && t.num > 0) { c.tess = t; continue; }

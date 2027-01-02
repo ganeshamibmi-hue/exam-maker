@@ -92,6 +92,7 @@ const OCR = (() => {
   let learned = [];
   function learn(g, d) {
     if (!g || !g.v || d < 0 || d > 9) return;
+    if (!(g.a >= 0.28 && g.a <= 0.95)) return;     // 두 글자가 붙은 덩어리 등은 배우지 않음
     const same = learned.filter(t => t.d === d);
     if (same.length >= 16) learned.splice(learned.indexOf(same[0]), 1);
     learned.push({d, a: g.a, v: g.v, own: true});
@@ -102,6 +103,7 @@ const OCR = (() => {
     const tp = learned.length ? templates().concat(learned) : templates();
     const best = new Array(10).fill(Infinity);
     for (const t of tp) {
+      if (t.own && Math.abs(aspect - t.a) > 0.2) continue;   // 배운 모양은 폭 비율이 비슷할 때만
       let s = 0;
       for (let i = 0; i < v.length; i++) { const e = v[i] - t.v[i]; s += e * e; }
       s = s / v.length + 0.08 * Math.abs(aspect - t.a);
@@ -267,7 +269,7 @@ const OCR = (() => {
         const gv = normalize(gc, 0, 0, pw, ph);
         const r = readGlyph(gv, pw / ph);
         digits += r.d; worst = Math.max(worst, r.score); minMargin = Math.min(minMargin, r.margin);
-        glyphs.push({d: r.d, score: r.score, x1: c.x0 + px1, px1: rx + c.x0 + px1, best: r.best, v: gv, a: pw / ph});
+        glyphs.push({d: r.d, score: r.score, x0: c.x0 + px0, x1: c.x0 + px1, ph, px1: rx + c.x0 + px1, best: r.best, v: gv, a: pw / ph});
       }
     }
     // 뒤쪽 글자가 숫자가 아니면(아이콘·표시 등) 앞부분만 번호로 씀
@@ -276,6 +278,9 @@ const OCR = (() => {
       for (; L >= 1; L--) {
         // 버리는 글자는 확실히 숫자가 아닌 것이어야 함 (애매한 숫자를 잘라 45 → 4가 되지 않게)
         if (glyphs[L].score < 0.16) { L = 0; break; }
+        // 바로 붙어 있고 키·폭이 앞 숫자와 같으면 숫자 (이 책 글꼴의 9 등이 본보기와 달라도 39 → 3이 되지 않게)
+        const g = glyphs[L], p = glyphs[L - 1];
+        if (g.a >= 0.38 && g.a <= 0.85 && Math.abs(g.ph - p.ph) <= 0.12 * p.ph && g.x0 - p.x1 <= 0.3 * p.ph && glyphs[L].score < 0.3) { L = 0; break; }
         w2 = Math.max(...glyphs.slice(0, L).map(g => g.score));
         if (w2 <= opt.prefixLim) break;
       }
@@ -433,7 +438,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
           for (const fn of [inkFn, noText ? 'autoLow' : isColored ? 'auto' : 'autoLow']) {
             let q = null;
             try { q = OCR.readNumber(cv, sx + wx0 - 1, sy + y0 - 1, wwb + 2, sh + 2, fn, {...popt, minHr: 0.7}); } catch (e) { q = null; }
-            if (q && q.glyphs.length && (!r || q.score < r.score - 0.02)) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
+            if (q && q.glyphs.length && (!r || (q.score < r.score - 0.02 && (r.glyphs.length >= 3 || q.glyphs.length >= r.glyphs.length)))) { r = q; ww = wwb; wx1 = wx1b; bx.x2 = (sx + wx1 + 1) / k; }
           }
         }
       }

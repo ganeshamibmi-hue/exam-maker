@@ -442,7 +442,7 @@ function candCost(c, v) {
     if (c.hangul) cost += 0.3;
     else if (c.noDigit && !c.colored && cost > 0.1) cost += 0.08;
     if (c.tess) {
-      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 60 ? 0.05 : cost);
+      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 50 ? 0.05 : cost);
       else if (c.tess.conf >= 85) cost += 0.08;
     }
     // 칠한 상자는 모양만으로도 문제 번호 자리라서, 숫자를 잘 못 읽어도 번호를 붙일 수 있음
@@ -467,7 +467,6 @@ async function tessCheck(hi, pix) {
   };
   for (const c of pix) {
     if (!c.numBox || !c.glyphs) continue;
-    if (c.ocr != null && c.ocr < 0.025 && c.colored) continue;   // 이미 아주 확실한 색 번호
     if (budget <= 0) break;
     const t = await read(c.numBox.x, c.numBox.y, c.numBox.w, c.numBox.h);
     if (t && t.num > 0) { c.tess = t; continue; }
