@@ -416,13 +416,52 @@ function fillGaps(finals, lines, heads, bars, hi, prevLast) {
 // 후보 하나가 번호 v일 때의 비용 (작을수록 그럴듯함)
 function candCost(c, v) {
   if (c.fixed != null) return c.fixed === v ? 0 : Infinity;
+  if (c.tessOnly) return c.tess && c.tess.num === v ? (c.tess.conf >= 88 ? 0.04 : 0.08) : Infinity;
   if (c.glyphs && c.glyphs.length) {
     const r = glyphFit(c.glyphs, v);
+    let cost = r.cost;
+    // 두 번째 인식기와 같으면 더 확실, 자신 있게 다르게 읽었으면 덜 확실
+    if (c.tess) {
+      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 60 ? 0.05 : cost);
+      else if (c.tess.conf >= 85) cost += 0.08;
+    }
     // 칠한 상자는 모양만으로도 문제 번호 자리라서, 숫자를 잘 못 읽어도 번호를 붙일 수 있음
-    return c.src === 'badge' ? Math.min(r.cost, 0.24) : r.cost;
+    return c.src === 'badge' ? Math.min(cost, 0.24) : cost;
   }
   return c.src === 'badge' ? 0.24 : Infinity;     // 숫자를 못 읽은 칠한 상자: 번호 사이 빈자리를 채울 때만 쓰임
 }
+// 한글 인식기(Tesseract)로 번호 후보를 한 번 더 읽음 (최대 30번, 처음 준비는 기다리지 않음)
+async function tessCheck(hi, pix) {
+  if (typeof Types === 'undefined' || !Types.readDigits || !Types.ocrAvailable) return;
+  if (!(await Types.digitsReady(12000))) return;
+  const k = hi.scale;
+  let budget = 30;
+  const read = async (x, y, w, h) => {
+    if (budget-- <= 0) return null;
+    const r = await Types.readDigits(hi.canvas, (x - 1) * k, (y - 1) * k, (w + 2) * k, (h + 2) * k, 8000);
+    if (!r || r.digits.length > 4) return null;
+    return {num: parseInt(r.digits, 10), conf: r.conf};
+  };
+  for (const c of pix) {
+    if (!c.numBox || !c.glyphs) continue;
+    if (c.ocr != null && c.ocr < 0.025 && c.colored) continue;   // 이미 아주 확실한 색 번호
+    const t = await read(c.numBox.x, c.numBox.y, c.numBox.w, c.numBox.h);
+    if (t && t.num > 0) c.tess = t;
+  }
+  // 번호 자리에 있는데 숫자로 못 읽은 줄: 본문보다 왼쪽에 튀어나온 첫 낱말만
+  const bl = pix.bodyLeft || [];
+  for (const L of pix.lines || []) {
+    if (L.glyphs) continue;
+    const left = bl[L.col];
+    if (left == null || L.x > left - 6 || L.x2 - L.x > 40 || L.h < 6 || L.h > 30) continue;
+    const t = await read(L.x, L.y, L.x2 - L.x, L.h);
+    if (!t || !(t.num > 0) || t.conf < 75) continue;
+    const nb = {x: L.x - 1, y: L.y - 1, w: L.x2 - L.x + 2, h: L.h + 2, fill: '#ffffff'};
+    nb.ink = sampleInk(hi, nb);
+    pix.push({src: 'pixel', tessOnly: true, tess: t, k, glyphs: null, weak: true, x: L.x, y: L.y, h: L.h, yb: L.yb, col: L.col, num: t.num, label: '', strong: true, colored: !!L.colored, ocr: 0.1, numBox: nb});
+  }
+}
+
 // 읽은 글자들이 번호 v와 얼마나 맞는지. 뒤쪽 글자는 번호 뒤 표시(㊤, 아이콘)일 수 있어 떼어 볼 수 있음
 function glyphFit(g, v) {
   const sv = String(v);
@@ -446,11 +485,18 @@ function glyphFit(g, v) {
 function rejectCost(c) {
   if (c.src === 'text') return c.strong ? 0.5 : 0.22;
   if (c.src === 'badge') return 0.2;
+  // 두 인식기가 같은 번호로 읽은 것은 버리기 더 아까움
+  if (c.tess && c.tess.conf >= 80 && c.num === c.tess.num) return c.colored ? 0.35 : 0.2;
   return c.colored ? 0.3 : 0.12;
 }
 // 그 후보가 가장 그럴듯하게 읽히는 번호 몇 개
 function candSeeds(c) {
   if (c.fixed != null) return [c.fixed];
+  if (c.tessOnly) return c.tess ? [c.tess.num] : [];
+  const extra = c.tess && c.tess.num > 0 ? [c.tess.num] : [];
+  return candSeeds0(c).concat(extra.filter(v => !candSeeds0(c).includes(v)));
+}
+function candSeeds0(c) {
   if (!c.glyphs || !c.glyphs.length) return [];
   let beams = [{s: '', t: 0}];
   const out = [];
@@ -478,7 +524,7 @@ function decodeSequence(list, prevLast) {
     return list.filter(c => c.src === 'badge' && !c.rightNum).map(c => { c.num = null; c.guess = false; return c; });
   }
   const V = [...dom].sort((a, b) => a - b);
-  const trans = k => (k === 1 ? 0 : k >= 2 && k <= 12 ? 0.18 * (k - 1) : Infinity);
+  const trans = k => (k === 1 ? 0 : k === 2 ? 0.12 : k >= 3 && k <= 12 ? 0.12 + 0.15 * (k - 2) : Infinity);
   const rej = list.map(rejectCost);
   const rejSum = [0]; for (const r of rej) rejSum.push(rejSum[rejSum.length - 1] + r);
   const R = (a, b) => rejSum[b] - rejSum[a];      // a..b-1 를 모두 버리는 비용
@@ -726,11 +772,13 @@ async function detectRaw(n, opts) {
   // 그림으로 된 번호 (연한 색 번호, 스캔본 등)
   let pix = [];
   try { pix = findPixelNumbers(hi, cols, H, items, sparse); } catch (e) { pix = []; }
+  // 글자 정보가 없는 쪽: 번호 후보를 한글 인식기(숫자만)로 한 번 더 읽어 확인하고, 못 읽은 줄에서 번호를 더 찾음
+  if (sparse && !opts.noTess) { try { await tessCheck(hi, pix); } catch (e) { /* 확인 없이 진행 */ } }
   for (const c of pix) {
     // 같은 줄에서 번호 오른쪽에 있는 상자([대표], 아이콘)는 번호로 바꿈
     // 번호를 덮은 칠한 상자와 겹치는데 확실히 못 읽었으면 상자 쪽을 씀
     // (상자가 번호 전체를 감쌀 만큼 클 때만. 굵은 숫자 한 글자가 상자처럼 잡힌 경우는 그림 번호를 씀)
-    if (c.weak && merged.some(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && Math.abs(o.x - c.x) <= 4 && o.w >= 0.7 * c.numBox.w)) continue;
+    if (c.weak && merged.some(o => o.src === 'badge' && o.num != null && o.col === c.col && Math.abs(o.y - c.y) < 10 && Math.abs(o.x - c.x) <= 4 && o.w >= 0.7 * c.numBox.w)) continue;
     const right = merged.filter(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && o.x > c.x - 4);
     for (const o of right) {
       merged.splice(merged.indexOf(o), 1);

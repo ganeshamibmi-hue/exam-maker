@@ -43,7 +43,17 @@ const Types = (() => {
   }
   function getTess() {
     if (tess) return tess;
-    tess = (async () => {
+    tess = makeWorker({tessedit_pageseg_mode: '7', preserve_interword_spaces: '1'});
+    return tess;
+  }
+  // 숫자만 읽는 일꾼 (문제 번호를 한 번 더 확인할 때)
+  let tessD = null;
+  function getDigits() {
+    if (!tessD) tessD = makeWorker({tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789'});
+    return tessD;
+  }
+  function makeWorker(params) {
+    return (async () => {
       // 1) 사이트에 같이 올려 둔 파일  2) 공개 CDN (사이트 파일이 없는 내려받은 파일·Claude 안)
       const bases = ['ocr/', 'https://cdn.jsdelivr.net/npm/'];
       for (const base of bases) {
@@ -57,14 +67,50 @@ const Types = (() => {
             window.Tesseract.createWorker('kor', 1, opt),
             new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 60000)),
           ]);
-          await w.setParameters({tessedit_pageseg_mode: '7', preserve_interword_spaces: '1'});
+          await w.setParameters(params);
           return w;
         } catch (e) { /* 다음 방법 */ }
       }
       tessFailed = true;
       return null;
     })();
-    return tess;
+  }
+  // 숫자 일꾼이 ms 안에 준비되면 true (준비가 안 되면 그 쪽은 확인 없이 진행)
+  async function digitsReady(ms) {
+    if (tessFailed) return false;
+    try { const w = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res(null), ms))]); return !!w; } catch (e) { return false; }
+  }
+  // 그림의 한 부분(번호 자리)을 숫자로 읽음 → {digits, conf} 또는 null
+  async function readDigits(src, x, y, w, h, waitMs) {
+    if (tessFailed || w < 2 || h < 2) return null;
+    let wk;
+    try {
+      wk = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res('late'), waitMs || 15000))]);
+    } catch (e) { return null; }
+    if (!wk || wk === 'late') return null;
+    const S2 = Math.max(1, Math.min(6, 44 / h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * S2) + 24; c.height = Math.round(h * S2) + 24;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, x, y, w, h, 12, 12, c.width - 24, c.height - 24);
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data, n = c.width * c.height, L = new Uint8Array(n), hist = new Uint32Array(256);
+    for (let i = 0; i < n; i++) { L[i] = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); hist[L[i]]++; }
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let wB = 0, sB = 0, best = 0, th = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+      sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, bt = wB * wF * (mB - mF) * (mB - mF);
+      if (bt > best) { best = bt; th = t; }
+    }
+    for (let i = 0; i < n; i++) { const v = L[i] <= th ? 0 : 255; a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v; }
+    g.putImageData(d, 0, 0);
+    try {
+      const out = await wk.recognize(c);
+      const digits = String(out.data.text || '').replace(/\D/g, '');
+      return digits ? {digits, conf: +out.data.confidence || 0} : null;
+    } catch (e) { return null; }
   }
 
   /* ---------- 제목 글자 정리 ---------- */
@@ -199,5 +245,5 @@ const Types = (() => {
 
   function reset() { cache.clear(); }
   function nameOf(t) { return t ? (fixes()[t.key] || t.name || '') : ''; }
-  return {resolveAt, label, nameOf, make, setFix, fixes, keyOf, reset, parse, get ocrAvailable() { return !tessFailed; }};
+  return {readDigits, digitsReady, resolveAt, label, nameOf, make, setFix, fixes, keyOf, reset, parse, get ocrAvailable() { return !tessFailed; }};
 })();

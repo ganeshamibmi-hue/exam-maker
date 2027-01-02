@@ -209,9 +209,10 @@ textarea{font:inherit;font-size:16px;width:100%;min-height:110px;padding:10px;bo
     <span id="selInfo">선택한 영역</span>
     <label class="tool">번호 <input id="selNum" type="number" min="1" step="1" inputmode="numeric"></label>
     <button id="selAdd" class="btn primary sm">이 영역을 시험지에 추가</button>
+    <button id="selDel" class="btn sm" hidden>이 상자 지우기 (문제 아님)</button>
     <button id="selCancel" class="btn sm">선택 취소</button>
   </div>
-  <p class="hint">점선 상자는 번호를 앞뒤 순서로 추정한 문제, 보라색 상자는 번호를 못 읽은 문제입니다. 위의 「번호 매기기」로 이 쪽 번호를 한 번에 정할 수 있습니다. 빨간 상자는 자동으로 찾은 문제입니다. 상자를 누르면 선택되고, 모서리 점을 끌어 크기를 고칠 수 있습니다. 빈 곳을 끌면 새 영역을 그립니다. 초록 상자는 이미 담은 문제입니다.</p>
+  <p class="hint">점선 상자는 번호를 앞뒤 순서로 추정한 문제, 보라색 상자는 번호를 못 읽은 문제입니다. 위의 「번호 매기기」로 이 쪽 번호를 한 번에 정할 수 있습니다. 빨간 상자는 자동으로 찾은 문제입니다. 상자를 누르면 선택되고, 모서리 점을 끌어 크기를 고칠 수 있습니다. 빈 곳을 끌면 새 영역을 그립니다. 두 문제가 한 상자로 묶였으면 빈 곳을 끌어 한 문제씩 그리고, 문제가 아닌 상자는 눌러서 「이 상자 지우기」를 누르세요. 초록 상자는 이미 담은 문제입니다.</p>
 </section>
 
 <aside>
@@ -724,6 +725,7 @@ async function drawOverlay() {
     ov.appendChild(s);
   }
   $('selBar').hidden = !S.sel;
+  $('selDel').hidden = !(S.sel && S.sel.found);
   if (S.sel) {
     $('selInfo').textContent = S.page + '쪽에서 영역을 골랐습니다.';
     if (document.activeElement !== $('selNum')) $('selNum').value = S.sel.num != null ? S.sel.num : '';
@@ -783,7 +785,7 @@ function boxLabel(f) {
       if (box) {
         const found = await detect(S.page);
         const f = found[+box.dataset.idx];
-        if (f) S.sel = {x: f.x, y: f.y, w: f.w, h: f.h, num: f.num, label: f.label || '', numBox: f.numBox ? {...f.numBox} : null};
+        if (f) S.sel = {x: f.x, y: f.y, w: f.w, h: f.h, num: f.num, label: f.label || '', numBox: f.numBox ? {...f.numBox} : null, found: f};
       } else if (!d.target.closest || !d.target.closest('.sel')) S.sel = null;
     } else if (S.sel && (S.sel.w < 8 || S.sel.h < 8)) {
       S.sel = null;
@@ -1307,6 +1309,15 @@ $('toStu').addEventListener('click', async () => {
   toast(st.name + ' 오답에 ' + list.length + '문제를 저장했습니다' + (res && res.again ? ' (다시 틀린 문제 ' + res.again + '개는 횟수 +1)' : '') + '.');
 });
 $('selCancel').addEventListener('click', () => { S.sel = null; drawOverlay(); });
+// 잘못 찾은 상자(개념 설명 등)를 이 쪽 목록에서 지움
+$('selDel').addEventListener('click', async () => {
+  if (!S.sel || !S.sel.found || S.busy) return;
+  const found = await detect(S.page);
+  const i = found.indexOf(S.sel.found);
+  if (i >= 0) found.splice(i, 1);
+  S.sel = null; drawOverlay();
+  toast('상자를 지웠습니다. 필요하면 빈 곳을 끌어 직접 영역을 그리세요.');
+});
 $('clearAll').addEventListener('click', () => {
   const b = $('clearAll');
   if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '정말 모두 지울까요? 한 번 더 누르기'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '모두 지우기'; }, 4000); return; }
@@ -1699,6 +1710,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       for (const [v, n] of cnt) if (n > best) { best = n; bodyLeft = v; }
       if (best < 6) bodyLeft = null;
     }
+    (out.bodyLeft || (out.bodyLeft = []))[ci] = bodyLeft;
     for (const [y0, y1] of segs) {
       const sh = y1 - y0;
       if (sh < 5 * k || sh > 30 * k) continue;
@@ -2239,13 +2251,52 @@ function fillGaps(finals, lines, heads, bars, hi, prevLast) {
 // 후보 하나가 번호 v일 때의 비용 (작을수록 그럴듯함)
 function candCost(c, v) {
   if (c.fixed != null) return c.fixed === v ? 0 : Infinity;
+  if (c.tessOnly) return c.tess && c.tess.num === v ? (c.tess.conf >= 88 ? 0.04 : 0.08) : Infinity;
   if (c.glyphs && c.glyphs.length) {
     const r = glyphFit(c.glyphs, v);
+    let cost = r.cost;
+    // 두 번째 인식기와 같으면 더 확실, 자신 있게 다르게 읽었으면 덜 확실
+    if (c.tess) {
+      if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 60 ? 0.05 : cost);
+      else if (c.tess.conf >= 85) cost += 0.08;
+    }
     // 칠한 상자는 모양만으로도 문제 번호 자리라서, 숫자를 잘 못 읽어도 번호를 붙일 수 있음
-    return c.src === 'badge' ? Math.min(r.cost, 0.24) : r.cost;
+    return c.src === 'badge' ? Math.min(cost, 0.24) : cost;
   }
   return c.src === 'badge' ? 0.24 : Infinity;     // 숫자를 못 읽은 칠한 상자: 번호 사이 빈자리를 채울 때만 쓰임
 }
+// 한글 인식기(Tesseract)로 번호 후보를 한 번 더 읽음 (최대 30번, 처음 준비는 기다리지 않음)
+async function tessCheck(hi, pix) {
+  if (typeof Types === 'undefined' || !Types.readDigits || !Types.ocrAvailable) return;
+  if (!(await Types.digitsReady(12000))) return;
+  const k = hi.scale;
+  let budget = 30;
+  const read = async (x, y, w, h) => {
+    if (budget-- <= 0) return null;
+    const r = await Types.readDigits(hi.canvas, (x - 1) * k, (y - 1) * k, (w + 2) * k, (h + 2) * k, 8000);
+    if (!r || r.digits.length > 4) return null;
+    return {num: parseInt(r.digits, 10), conf: r.conf};
+  };
+  for (const c of pix) {
+    if (!c.numBox || !c.glyphs) continue;
+    if (c.ocr != null && c.ocr < 0.025 && c.colored) continue;   // 이미 아주 확실한 색 번호
+    const t = await read(c.numBox.x, c.numBox.y, c.numBox.w, c.numBox.h);
+    if (t && t.num > 0) c.tess = t;
+  }
+  // 번호 자리에 있는데 숫자로 못 읽은 줄: 본문보다 왼쪽에 튀어나온 첫 낱말만
+  const bl = pix.bodyLeft || [];
+  for (const L of pix.lines || []) {
+    if (L.glyphs) continue;
+    const left = bl[L.col];
+    if (left == null || L.x > left - 6 || L.x2 - L.x > 40 || L.h < 6 || L.h > 30) continue;
+    const t = await read(L.x, L.y, L.x2 - L.x, L.h);
+    if (!t || !(t.num > 0) || t.conf < 75) continue;
+    const nb = {x: L.x - 1, y: L.y - 1, w: L.x2 - L.x + 2, h: L.h + 2, fill: '#ffffff'};
+    nb.ink = sampleInk(hi, nb);
+    pix.push({src: 'pixel', tessOnly: true, tess: t, k, glyphs: null, weak: true, x: L.x, y: L.y, h: L.h, yb: L.yb, col: L.col, num: t.num, label: '', strong: true, colored: !!L.colored, ocr: 0.1, numBox: nb});
+  }
+}
+
 // 읽은 글자들이 번호 v와 얼마나 맞는지. 뒤쪽 글자는 번호 뒤 표시(㊤, 아이콘)일 수 있어 떼어 볼 수 있음
 function glyphFit(g, v) {
   const sv = String(v);
@@ -2269,11 +2320,18 @@ function glyphFit(g, v) {
 function rejectCost(c) {
   if (c.src === 'text') return c.strong ? 0.5 : 0.22;
   if (c.src === 'badge') return 0.2;
+  // 두 인식기가 같은 번호로 읽은 것은 버리기 더 아까움
+  if (c.tess && c.tess.conf >= 80 && c.num === c.tess.num) return c.colored ? 0.35 : 0.2;
   return c.colored ? 0.3 : 0.12;
 }
 // 그 후보가 가장 그럴듯하게 읽히는 번호 몇 개
 function candSeeds(c) {
   if (c.fixed != null) return [c.fixed];
+  if (c.tessOnly) return c.tess ? [c.tess.num] : [];
+  const extra = c.tess && c.tess.num > 0 ? [c.tess.num] : [];
+  return candSeeds0(c).concat(extra.filter(v => !candSeeds0(c).includes(v)));
+}
+function candSeeds0(c) {
   if (!c.glyphs || !c.glyphs.length) return [];
   let beams = [{s: '', t: 0}];
   const out = [];
@@ -2301,7 +2359,7 @@ function decodeSequence(list, prevLast) {
     return list.filter(c => c.src === 'badge' && !c.rightNum).map(c => { c.num = null; c.guess = false; return c; });
   }
   const V = [...dom].sort((a, b) => a - b);
-  const trans = k => (k === 1 ? 0 : k >= 2 && k <= 12 ? 0.18 * (k - 1) : Infinity);
+  const trans = k => (k === 1 ? 0 : k === 2 ? 0.12 : k >= 3 && k <= 12 ? 0.12 + 0.15 * (k - 2) : Infinity);
   const rej = list.map(rejectCost);
   const rejSum = [0]; for (const r of rej) rejSum.push(rejSum[rejSum.length - 1] + r);
   const R = (a, b) => rejSum[b] - rejSum[a];      // a..b-1 를 모두 버리는 비용
@@ -2549,11 +2607,13 @@ async function detectRaw(n, opts) {
   // 그림으로 된 번호 (연한 색 번호, 스캔본 등)
   let pix = [];
   try { pix = findPixelNumbers(hi, cols, H, items, sparse); } catch (e) { pix = []; }
+  // 글자 정보가 없는 쪽: 번호 후보를 한글 인식기(숫자만)로 한 번 더 읽어 확인하고, 못 읽은 줄에서 번호를 더 찾음
+  if (sparse && !opts.noTess) { try { await tessCheck(hi, pix); } catch (e) { /* 확인 없이 진행 */ } }
   for (const c of pix) {
     // 같은 줄에서 번호 오른쪽에 있는 상자([대표], 아이콘)는 번호로 바꿈
     // 번호를 덮은 칠한 상자와 겹치는데 확실히 못 읽었으면 상자 쪽을 씀
     // (상자가 번호 전체를 감쌀 만큼 클 때만. 굵은 숫자 한 글자가 상자처럼 잡힌 경우는 그림 번호를 씀)
-    if (c.weak && merged.some(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && Math.abs(o.x - c.x) <= 4 && o.w >= 0.7 * c.numBox.w)) continue;
+    if (c.weak && merged.some(o => o.src === 'badge' && o.num != null && o.col === c.col && Math.abs(o.y - c.y) < 10 && Math.abs(o.x - c.x) <= 4 && o.w >= 0.7 * c.numBox.w)) continue;
     const right = merged.filter(o => o.src === 'badge' && o.col === c.col && Math.abs(o.y - c.y) < 10 && o.x > c.x - 4);
     for (const o of right) {
       merged.splice(merged.indexOf(o), 1);
@@ -2961,7 +3021,17 @@ const Types = (() => {
   }
   function getTess() {
     if (tess) return tess;
-    tess = (async () => {
+    tess = makeWorker({tessedit_pageseg_mode: '7', preserve_interword_spaces: '1'});
+    return tess;
+  }
+  // 숫자만 읽는 일꾼 (문제 번호를 한 번 더 확인할 때)
+  let tessD = null;
+  function getDigits() {
+    if (!tessD) tessD = makeWorker({tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789'});
+    return tessD;
+  }
+  function makeWorker(params) {
+    return (async () => {
       // 1) 사이트에 같이 올려 둔 파일  2) 공개 CDN (사이트 파일이 없는 내려받은 파일·Claude 안)
       const bases = ['ocr/', 'https://cdn.jsdelivr.net/npm/'];
       for (const base of bases) {
@@ -2975,14 +3045,50 @@ const Types = (() => {
             window.Tesseract.createWorker('kor', 1, opt),
             new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 60000)),
           ]);
-          await w.setParameters({tessedit_pageseg_mode: '7', preserve_interword_spaces: '1'});
+          await w.setParameters(params);
           return w;
         } catch (e) { /* 다음 방법 */ }
       }
       tessFailed = true;
       return null;
     })();
-    return tess;
+  }
+  // 숫자 일꾼이 ms 안에 준비되면 true (준비가 안 되면 그 쪽은 확인 없이 진행)
+  async function digitsReady(ms) {
+    if (tessFailed) return false;
+    try { const w = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res(null), ms))]); return !!w; } catch (e) { return false; }
+  }
+  // 그림의 한 부분(번호 자리)을 숫자로 읽음 → {digits, conf} 또는 null
+  async function readDigits(src, x, y, w, h, waitMs) {
+    if (tessFailed || w < 2 || h < 2) return null;
+    let wk;
+    try {
+      wk = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res('late'), waitMs || 15000))]);
+    } catch (e) { return null; }
+    if (!wk || wk === 'late') return null;
+    const S2 = Math.max(1, Math.min(6, 44 / h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * S2) + 24; c.height = Math.round(h * S2) + 24;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, x, y, w, h, 12, 12, c.width - 24, c.height - 24);
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data, n = c.width * c.height, L = new Uint8Array(n), hist = new Uint32Array(256);
+    for (let i = 0; i < n; i++) { L[i] = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); hist[L[i]]++; }
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let wB = 0, sB = 0, best = 0, th = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+      sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, bt = wB * wF * (mB - mF) * (mB - mF);
+      if (bt > best) { best = bt; th = t; }
+    }
+    for (let i = 0; i < n; i++) { const v = L[i] <= th ? 0 : 255; a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v; }
+    g.putImageData(d, 0, 0);
+    try {
+      const out = await wk.recognize(c);
+      const digits = String(out.data.text || '').replace(/\D/g, '');
+      return digits ? {digits, conf: +out.data.confidence || 0} : null;
+    } catch (e) { return null; }
   }
 
   /* ---------- 제목 글자 정리 ---------- */
@@ -3117,7 +3223,7 @@ const Types = (() => {
 
   function reset() { cache.clear(); }
   function nameOf(t) { return t ? (fixes()[t.key] || t.name || '') : ''; }
-  return {resolveAt, label, nameOf, make, setFix, fixes, keyOf, reset, parse, get ocrAvailable() { return !tessFailed; }};
+  return {readDigits, digitsReady, resolveAt, label, nameOf, make, setFix, fixes, keyOf, reset, parse, get ocrAvailable() { return !tessFailed; }};
 })();
 
 /* =====================================================================

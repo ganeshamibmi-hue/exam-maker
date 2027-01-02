@@ -367,6 +367,7 @@ function findPixelNumbers(hi, cols, H, items, noText) {
       for (const [v, n] of cnt) if (n > best) { best = n; bodyLeft = v; }
       if (best < 6) bodyLeft = null;
     }
+    (out.bodyLeft || (out.bodyLeft = []))[ci] = bodyLeft;
     for (const [y0, y1] of segs) {
       const sh = y1 - y0;
       if (sh < 5 * k || sh > 30 * k) continue;

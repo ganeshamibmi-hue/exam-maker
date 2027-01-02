@@ -289,6 +289,7 @@ async function drawOverlay() {
     ov.appendChild(s);
   }
   $('selBar').hidden = !S.sel;
+  $('selDel').hidden = !(S.sel && S.sel.found);
   if (S.sel) {
     $('selInfo').textContent = S.page + '쪽에서 영역을 골랐습니다.';
     if (document.activeElement !== $('selNum')) $('selNum').value = S.sel.num != null ? S.sel.num : '';
@@ -348,7 +349,7 @@ function boxLabel(f) {
       if (box) {
         const found = await detect(S.page);
         const f = found[+box.dataset.idx];
-        if (f) S.sel = {x: f.x, y: f.y, w: f.w, h: f.h, num: f.num, label: f.label || '', numBox: f.numBox ? {...f.numBox} : null};
+        if (f) S.sel = {x: f.x, y: f.y, w: f.w, h: f.h, num: f.num, label: f.label || '', numBox: f.numBox ? {...f.numBox} : null, found: f};
       } else if (!d.target.closest || !d.target.closest('.sel')) S.sel = null;
     } else if (S.sel && (S.sel.w < 8 || S.sel.h < 8)) {
       S.sel = null;
@@ -872,6 +873,15 @@ $('toStu').addEventListener('click', async () => {
   toast(st.name + ' 오답에 ' + list.length + '문제를 저장했습니다' + (res && res.again ? ' (다시 틀린 문제 ' + res.again + '개는 횟수 +1)' : '') + '.');
 });
 $('selCancel').addEventListener('click', () => { S.sel = null; drawOverlay(); });
+// 잘못 찾은 상자(개념 설명 등)를 이 쪽 목록에서 지움
+$('selDel').addEventListener('click', async () => {
+  if (!S.sel || !S.sel.found || S.busy) return;
+  const found = await detect(S.page);
+  const i = found.indexOf(S.sel.found);
+  if (i >= 0) found.splice(i, 1);
+  S.sel = null; drawOverlay();
+  toast('상자를 지웠습니다. 필요하면 빈 곳을 끌어 직접 영역을 그리세요.');
+});
 $('clearAll').addEventListener('click', () => {
   const b = $('clearAll');
   if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '정말 모두 지울까요? 한 번 더 누르기'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '모두 지우기'; }, 4000); return; }
