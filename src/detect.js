@@ -246,6 +246,23 @@ function onAxis(ink, b) {
   }
   return false;
 }
+// 상자 오른쪽에 바탕을 칠한 긴 띠(제목 막대)가 붙어 있는지: 띠 높이 가운데 줄들이 대부분 칠해져 있음
+function titleBar(hi, b, col) {
+  const k = hi.scale, cv = hi.canvas;
+  const x0 = Math.round((b.x2 + 3) * k), x1 = Math.round(Math.min(col.x1 - 2, b.x2 + Math.max(80, col.w * 0.45)) * k);
+  const yc = (b.y + b.y2) / 2, y0 = Math.round((yc - b.h * 0.3) * k), y1 = Math.round((yc + b.h * 0.3) * k);
+  if (x1 - x0 < 40 * k || y1 - y0 < 3) return false;
+  const w = x1 - x0, h = y1 - y0;
+  const d = cv.getContext('2d', {willReadFrequently: true}).getImageData(x0, y0, w, h).data;
+  // 쪽 바탕 밝기 (띠 위쪽 빈 곳 기준이 아니라 아주 밝은 값으로): 바탕보다 조금이라도 어두우면 칠한 것
+  let full = 0;
+  for (let x = 0; x < w; x++) {
+    let on = 0;
+    for (let y = 0; y < h; y++) { const o = (y * w + x) * 4; if (Math.min(d[o], d[o + 1], d[o + 2]) < 238) on++; }
+    if (on >= h * 0.8) full++;
+  }
+  return full >= w * 0.75;
+}
 // 구분선이 없을 때: 쪽 가운데쯤에서 많은 줄이 같은 자리에서 시작하면(오른쪽 단의 왼쪽 끝) 두 단
 function startSplit(ink, W) {
   const {g, gw, gh} = ink;
@@ -421,6 +438,9 @@ function candCost(c, v) {
     const r = glyphFit(c.glyphs, v);
     let cost = r.cost;
     // 두 번째 인식기와 같으면 더 확실, 자신 있게 다르게 읽었으면 덜 확실
+    // 숫자 인식기가 숫자를 전혀 못 읽었으면 글자(본문 첫 글자 등)일 수 있음
+    if (c.hangul) cost += 0.3;
+    else if (c.noDigit && !c.colored && cost > 0.1) cost += 0.08;
     if (c.tess) {
       if (c.tess.num === v) cost = Math.min(cost, c.tess.conf >= 80 ? 0.02 : c.tess.conf >= 60 ? 0.05 : cost);
       else if (c.tess.conf >= 85) cost += 0.08;
@@ -438,15 +458,26 @@ async function tessCheck(hi, pix) {
   let budget = 30;
   const read = async (x, y, w, h) => {
     if (budget-- <= 0) return null;
-    const r = await Types.readDigits(hi.canvas, (x - 1) * k, (y - 1) * k, (w + 2) * k, (h + 2) * k, 8000);
+    const a = [(x - 1) * k, (y - 1) * k, (w + 2) * k, (h + 2) * k];
+    let r = await Types.readDigits(hi.canvas, ...a, 8000);
+    // 한 글자는 잘 못 읽음: 두 번 나란히 놓고 다시
+    if (!r || r.digits.length > 4) { r = await Types.readDigits(hi.canvas, ...a, 8000, false, true); if (r && r.conf < 50) r = null; }
     if (!r || r.digits.length > 4) return null;
     return {num: parseInt(r.digits, 10), conf: r.conf};
   };
   for (const c of pix) {
     if (!c.numBox || !c.glyphs) continue;
     if (c.ocr != null && c.ocr < 0.025 && c.colored) continue;   // 이미 아주 확실한 색 번호
+    if (budget <= 0) break;
     const t = await read(c.numBox.x, c.numBox.y, c.numBox.w, c.numBox.h);
-    if (t && t.num > 0) c.tess = t;
+    if (t && t.num > 0) { c.tess = t; continue; }
+    // 숫자로 못 읽었으면 한글로 읽어 봄: 한글 글자면 본문 첫 글자(「선」 등)
+    if (budget-- <= 0) break;
+    const nb = c.numBox;
+    const r = await Types.readDigits(hi.canvas, (nb.x - 1) * k, (nb.y - 1) * k, (nb.w + 2) * k, (nb.h + 2) * k, 8000, true);
+    c.noDigit = true;
+    if (r && /[가-힣]/.test(r.text) && r.conf >= 60) c.hangul = true;
+    else if (r && /^\d{1,4}$/.test(r.text) && r.conf >= 70) c.tess = {num: parseInt(r.text, 10), conf: r.conf};
   }
   // 번호 자리에 있는데 숫자로 못 읽은 줄: 본문보다 왼쪽에 튀어나온 첫 낱말만
   const bl = pix.bodyLeft || [];
@@ -662,6 +693,8 @@ async function detectRaw(n, opts) {
     if (SECTION_RE.test(txt)) { heads.push({x: b.x, y: b.y}); if (/유형|TYPE|Type/.test(txt)) addSec(b, {text: secText(b)}); continue; }   // [유형], [개념] 같은 머리글 상자
     // 글자 정보가 없어도: 납작한 테두리 상자 안의 작은 상자는 머리글
     if (sparse && boxes.ink && !/\d/.test(txt)) { let hf = false; try { hf = inHeaderFrame(boxes.ink, b, col); } catch (e) { hf = false; } if (hf) { heads.push({x: b.x, y: b.y}); addSec(b, {}); continue; } }
+    // 오른쪽으로 길게 칠해진 띠가 이어지면 「개념 04 ○○○」 같은 제목 막대
+    { let tb = false; try { tb = titleBar(hi, b, col); } catch (e) { tb = false; } if (tb) { heads.push({x: b.x, y: b.y}); addSec(b, {}); continue; } }
     const cand = {src: 'badge', x: b.x, y: b.y, w: b.w, x2: b.x2, h: b.h, yb: b.y2, col: colOf(b.x + 2), num: null, label: '', strong: true, numBox: null};
     const m = /(\d{1,4})(?!.*\d)/.exec(txt);
     const fillHex = hex(b.rgb), ink = lum(b.rgb) < 165 ? '#ffffff' : '#111111';

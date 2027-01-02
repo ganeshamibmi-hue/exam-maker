@@ -81,20 +81,23 @@ const Types = (() => {
     try { const w = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res(null), ms))]); return !!w; } catch (e) { return false; }
   }
   // 그림의 한 부분(번호 자리)을 숫자로 읽음 → {digits, conf} 또는 null
-  async function readDigits(src, x, y, w, h, waitMs) {
+  async function readDigits(src, x, y, w, h, waitMs, kor, twice) {
     if (tessFailed || w < 2 || h < 2) return null;
     let wk;
     try {
-      wk = await Promise.race([getDigits(), new Promise(res => setTimeout(() => res('late'), waitMs || 15000))]);
+      wk = await Promise.race([kor ? getTess() : getDigits(), new Promise(res => setTimeout(() => res('late'), waitMs || 15000))]);
     } catch (e) { return null; }
     if (!wk || wk === 'late') return null;
-    const S2 = Math.max(1, Math.min(6, 44 / h));
+    // 글자 한 개는 잘 못 읽어서, 넉넉한 여백을 두고 같은 그림을 두 번 나란히 놓고 읽음 (같은 숫자가 두 번 나와야 함)
+    const S2 = twice ? Math.max(0.5, Math.min(6, 36 / h)) : Math.max(1, Math.min(6, 44 / h));
+    const gw = Math.round(w * S2), gh = Math.round(h * S2), pad = twice ? 30 : 12, sep = Math.round(gh * 0.7);
     const c = document.createElement('canvas');
-    c.width = Math.round(w * S2) + 24; c.height = Math.round(h * S2) + 24;
+    c.width = (twice ? gw * 2 + sep : gw) + pad * 2; c.height = gh + pad * 2;
     const g = c.getContext('2d', {willReadFrequently: true});
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     g.imageSmoothingQuality = 'high';
-    g.drawImage(src, x, y, w, h, 12, 12, c.width - 24, c.height - 24);
+    g.drawImage(src, x, y, w, h, pad, pad, gw, gh);
+    if (twice) g.drawImage(src, x, y, w, h, pad + gw + sep, pad, gw, gh);
     const d = g.getImageData(0, 0, c.width, c.height), a = d.data, n = c.width * c.height, L = new Uint8Array(n), hist = new Uint32Array(256);
     for (let i = 0; i < n; i++) { L[i] = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); hist[L[i]]++; }
     let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
@@ -108,7 +111,11 @@ const Types = (() => {
     g.putImageData(d, 0, 0);
     try {
       const out = await wk.recognize(c);
-      const digits = String(out.data.text || '').replace(/\D/g, '');
+      const half = t => { t = String(t || '').replace(/\s+/g, ''); const n = t.length; return n % 2 === 0 && n && t.slice(0, n / 2) === t.slice(n / 2) ? t.slice(0, n / 2) : null; };
+      const text = twice ? half(out.data.text) : String(out.data.text || '').replace(/\s+/g, '');
+      if (text == null) return null;             // 두 번 똑같이 못 읽으면 믿지 않음
+      const digits = text.replace(/\D/g, '');
+      if (kor) return {digits, text, conf: +out.data.confidence || 0};
       return digits ? {digits, conf: +out.data.confidence || 0} : null;
     } catch (e) { return null; }
   }
